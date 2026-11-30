@@ -1,0 +1,25 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Björn Busse <bj.rn@baerlin.eu>
+Date: Mon, 30 Nov 2026 22:00:00 +0100
+Subject: arm64: dts: rockchip: rockpro64: Allow PCIe gen2
+
+rk3399-base.dtsi holds pcie0 to 2.5 GT/s, about 200 MB/s on one lane. With
+this a one-lane SATA card in the slot links at 5 GT/s and four cold
+reads at once through it reach 416 MB/s. A card that fails gen2
+training falls back to gen1 in the driver
+---
+ arch/arm64/boot/dts/rockchip/rk3399-rockpro64.dtsi | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/arch/arm64/boot/dts/rockchip/rk3399-rockpro64.dtsi b/arch/arm64/boot/dts/rockchip/rk3399-rockpro64.dtsi
+index 111111111111..222222222222 100644
+--- a/arch/arm64/boot/dts/rockchip/rk3399-rockpro64.dtsi
++++ b/arch/arm64/boot/dts/rockchip/rk3399-rockpro64.dtsi
+@@ -610,6 +610,7 @@
+
+ &pcie0 {
+ 	ep-gpios = <&gpio2 RK_PD4 GPIO_ACTIVE_HIGH>;
++	max-link-speed = <2>;
+ 	num-lanes = <4>;
+ 	pinctrl-names = "default";
+ 	pinctrl-0 = <&pcie_perst>;
