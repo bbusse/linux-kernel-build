@@ -1,0 +1,31 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Joey Lu <yclu4@nuvoton.com>
+Date: Fri, 18 Sep 2026 03:07:00 +0000
+Subject: drm/verisilicon: fix DC8200 primary plane disable clearing FB_EN
+
+vs_dc8200_primary_plane_disable_ex() calls regmap_set_bits() on
+VSDC_FB_CONFIG_EX_FB_EN instead of regmap_clear_bits(), so disabling
+the primary plane on DC8200-family hardware actually leaves the
+framebuffer enable bit instead of clearing it.
+
+This bug predates this series: it was carried over unchanged from
+vs_primary_plane_atomic_disable() when patch "drm/verisilicon:
+introduce per-variant hardware ops table" split the DC8200-specific
+implementation out into vs_dc8200.c.
+
+Fixes: dbf21777caa8 ("drm: verisilicon: add a driver for Verisilicon display controllers")
+Signed-off-by: Joey Lu <yclu4@nuvoton.com>
+---
+--- a/drivers/gpu/drm/verisilicon/vs_dc8200.c
++++ b/drivers/gpu/drm/verisilicon/vs_dc8200.c
+@@ -70,8 +70,8 @@ static void vs_dc8200_primary_plane_enable_ex(struct vs_dc *dc, unsigned int out
+ 
+ static void vs_dc8200_primary_plane_disable_ex(struct vs_dc *dc, unsigned int output)
+ {
+-	regmap_set_bits(dc->regs, VSDC_FB_CONFIG_EX(output),
+-			VSDC_FB_CONFIG_EX_FB_EN);
++	regmap_clear_bits(dc->regs, VSDC_FB_CONFIG_EX(output),
++			  VSDC_FB_CONFIG_EX_FB_EN);
+ 
+ 	vs_dc8200_plane_commit(dc, output);
+ }

@@ -1,0 +1,131 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Björn Busse <bj.rn@baerlin.eu>
+Date: Wed, 9 Dec 2026 18:30:00 +0100
+Subject: dt-bindings: display: bridge: Add the ESWIN EIC7700 DesignWare HDMI
+
+The EIC7700 HDMI transmitter is a DesignWare HDMI TX 2.14a with an HDMI
+2.0 TX PHY, fed by the DC8000 DPI output. It has an APB, a PHY and a
+main reset
+---
+--- /dev/null
++++ b/Documentation/devicetree/bindings/display/bridge/eswin,eic7700-dw-hdmi.yaml
+@@ -0,0 +1,119 @@
++# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
++%YAML 1.2
++---
++$id: http://devicetree.org/schemas/display/bridge/eswin,eic7700-dw-hdmi.yaml#
++$schema: http://devicetree.org/meta-schemas/core.yaml#
++
++title: ESWIN EIC7700 DesignWare HDMI TX Encoder
++
++maintainers:
++  - Björn Busse <bj.rn@baerlin.eu>
++
++description:
++  The HDMI transmitter is a Synopsys DesignWare HDMI TX controller
++  paired with a DesignWare HDMI Gen2 TX PHY.
++
++allOf:
++  - $ref: /schemas/display/bridge/synopsys,dw-hdmi.yaml#
++
++properties:
++  compatible:
++    enum:
++      - eswin,eic7700-dw-hdmi
++
++  reg-io-width:
++    const: 4
++
++  clocks:
++    maxItems: 2
++
++  clock-names:
++    items:
++      - const: iahb
++      - const: isfr
++
++  resets:
++    items:
++      - description: Configuration APB reset
++      - description: PHY reset
++      - description: Main reset
++
++  reset-names:
++    items:
++      - const: apb
++      - const: phy
++      - const: main
++
++  ports:
++    $ref: /schemas/graph.yaml#/properties/ports
++
++    properties:
++      port@0:
++        $ref: /schemas/graph.yaml#/properties/port
++        description: Input port connected to the DC8000 DPI output
++
++      port@1:
++        $ref: /schemas/graph.yaml#/properties/port
++        description: HDMI output port
++
++    required:
++      - port@0
++      - port@1
++
++required:
++  - compatible
++  - reg
++  - reg-io-width
++  - clocks
++  - clock-names
++  - resets
++  - reset-names
++  - interrupts
++  - ports
++
++unevaluatedProperties: false
++
++examples:
++  - |
++    #include <dt-bindings/clock/eswin,eic7700-clock.h>
++    #include <dt-bindings/reset/eswin,eic7700-reset.h>
++
++    soc {
++      #address-cells = <2>;
++      #size-cells = <2>;
++
++      hdmi@502a0000 {
++        compatible = "eswin,eic7700-dw-hdmi";
++        reg = <0x0 0x502a0000 0x0 0x20000>;
++        reg-io-width = <4>;
++        interrupts = <274>;
++        clocks = <&clk EIC7700_CLK_GATE_VO_CFG_CLK>,
++                 <&clk EIC7700_CLK_GATE_VO_CR_CLK>;
++        clock-names = "iahb", "isfr";
++        resets = <&reset EIC7700_RESET_VO_HDMI_PRST>,
++                 <&reset EIC7700_RESET_VO_HDMI_PHY>,
++                 <&reset EIC7700_RESET_VO_HDMI>;
++        reset-names = "apb", "phy", "main";
++
++        ports {
++          #address-cells = <1>;
++          #size-cells = <0>;
++
++          port@0 {
++            reg = <0>;
++
++            hdmi_in: endpoint {
++              remote-endpoint = <&dc_out_dpi>;
++            };
++          };
++
++          port@1 {
++            reg = <1>;
++
++            hdmi_out_con: endpoint {
++              remote-endpoint = <&hdmi_con_in>;
++            };
++          };
++        };
++      };
++    };

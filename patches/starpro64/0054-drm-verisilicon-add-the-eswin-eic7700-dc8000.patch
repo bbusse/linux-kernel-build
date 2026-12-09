@@ -1,0 +1,103 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Björn Busse <bj.rn@baerlin.eu>
+Date: Wed, 9 Dec 2026 18:10:00 +0100
+Subject: drm/verisilicon: Add the ESWIN EIC7700 DC8000
+
+The EIC7700 DC reads model 0x8000, revision 0x5701, customer 0x30d. In
+ESWIN's vendor driver that is DC_REV_5701_309, the variant that syncs
+two pipes through bits 3 and 4 of FB_CONFIG_EX. U-Boot leaves bit 4 set
+and the vendor driver clears both for a single DC. Add the identity with
+a pipe_sync flag and clear the bits when the CRTC is enabled
+
+U-Boot also leaves the DC MMU enabled and scans out through it. The
+driver programs physical addresses, which the MMU then translates
+through U-Boot's stale page table, and the screen stays black. Add an
+mmu flag and disable the MMU at probe
+---
+--- a/drivers/gpu/drm/verisilicon/vs_dc.c
++++ b/drivers/gpu/drm/verisilicon/vs_dc.c
+@@ -9,6 +9,7 @@
+ #include <linux/of_graph.h>
+ 
+ #include "vs_dc.h"
++#include "vs_dc_top_regs.h"
+ #include "vs_drm.h"
+ #include "vs_hwdb.h"
+ 
+@@ -159,6 +160,10 @@ static int vs_dc_probe(struct platform_device *pdev)
+ 	for (i = 0; i < dc->identity.display_count; i++)
+ 		dc->funcs->disable_vblank(dc, i);
+ 
++	/* Firmware may leave the MMU enabled, the driver uses physical addresses */
++	if (dc->identity.mmu)
++		regmap_clear_bits(dc->regs, VSDC_TOP_MMU_CTRL, VSDC_TOP_MMU_CTRL_EN);
++
+ 	ret = devm_request_irq(dev, irq, vs_dc_irq_handler, 0,
+ 			       dev_name(dev), dc);
+ 	if (ret) {
+--- a/drivers/gpu/drm/verisilicon/vs_dc8000.c
++++ b/drivers/gpu/drm/verisilicon/vs_dc8000.c
+@@ -38,6 +38,10 @@ static void vs_dc8000_crtc_flush(struct vs_dc *dc, unsigned int output)
+ 
+ static void vs_dc8000_crtc_enable_ex(struct vs_dc *dc, unsigned int output)
+ {
++	if (dc->identity.pipe_sync)
++		regmap_clear_bits(dc->regs, VSDC_FB_CONFIG_EX(output),
++				  VSDC_FB_CONFIG_EX_PIPE_SYNC_MASK);
++
+ 	regmap_set_bits(dc->regs, VSDC_FB_CONFIG(output),
+ 			VSDC_FB_CONFIG_ENABLE);
+ }
+--- a/drivers/gpu/drm/verisilicon/vs_dc_top_regs.h
++++ b/drivers/gpu/drm/verisilicon/vs_dc_top_regs.h
+@@ -24,4 +24,7 @@
+ 
+ #define VSDC_TOP_CHIP_CUSTOMER_ID		0x0030
+ 
++#define VSDC_TOP_MMU_CTRL			0x0388
++#define VSDC_TOP_MMU_CTRL_EN			BIT(0)
++
+ #endif /* _VS_DC_TOP_H_ */
+--- a/drivers/gpu/drm/verisilicon/vs_hwdb.c
++++ b/drivers/gpu/drm/verisilicon/vs_hwdb.c
+@@ -107,6 +107,18 @@ static struct vs_chip_identity vs_chip_identities[] = {
+ 		.max_cursor_size = 32,
+ 		.formats = &vs_formats_no_yuv444,
+ 	},
++	{
++		.model = 0x8000,
++		.revision = 0x5701,
++		.customer_id = 0x30D,
++
++		.generation = VSDC_GEN_DC8000,
++		.display_count = 1,
++		.max_cursor_size = 64,
++		.pipe_sync = true,
++		.mmu = true,
++		.formats = &vs_formats_no_yuv444,
++	},
+ };
+ 
+ int vs_fill_chip_identity(struct regmap *regs,
+--- a/drivers/gpu/drm/verisilicon/vs_hwdb.h
++++ b/drivers/gpu/drm/verisilicon/vs_hwdb.h
+@@ -31,6 +31,9 @@ struct vs_chip_identity {
+ 	 * is both the maximum width and height in pixels.
+ 	 */
+ 	int32_t max_cursor_size;
++	/* Single display must leave the pipe sync of a dual DC SoC */
++	bool pipe_sync;
++	bool mmu;
+ 	const struct vs_formats *formats;
+ };
+ 
+--- a/drivers/gpu/drm/verisilicon/vs_primary_plane_regs.h
++++ b/drivers/gpu/drm/verisilicon/vs_primary_plane_regs.h
+@@ -37,6 +37,7 @@
+ /* Fill with value generated with VSDC_MAKE_PLANE_SIZE(w, h) */
+ 
+ #define VSDC_FB_CONFIG_EX(n)			(0x1CC0 + 0x4 * (n))
++#define VSDC_FB_CONFIG_EX_PIPE_SYNC_MASK	GENMASK(4, 3)
+ #define VSDC_FB_CONFIG_EX_COMMIT		BIT(12)
+ #define VSDC_FB_CONFIG_EX_FB_EN			BIT(13)
+ #define VSDC_FB_CONFIG_EX_ZPOS_MASK		GENMASK(18, 16)

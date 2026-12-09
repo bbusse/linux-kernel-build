@@ -1,0 +1,22 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Joey Lu <yclu4@nuvoton.com>
+Date: Fri, 18 Sep 2026 03:06:00 +0000
+Subject: drm/verisilicon: extend Kconfig to support ARCH_MA35 platforms
+
+Add ARCH_MA35 to the platform dependencies to allow the driver to be
+built for Nuvoton MA35D1.
+
+Signed-off-by: Joey Lu <yclu4@nuvoton.com>
+Reviewed-by: Icenowy Zheng <zhengxingda@iscas.ac.cn>
+---
+--- a/drivers/gpu/drm/verisilicon/Kconfig
++++ b/drivers/gpu/drm/verisilicon/Kconfig
+@@ -2,7 +2,7 @@
+ config DRM_VERISILICON_DC
+ 	tristate "DRM Support for Verisilicon DC-series display controllers"
+ 	depends on DRM && COMMON_CLK
+-	depends on RISCV || COMPILE_TEST
++	depends on RISCV || ARCH_MA35 || COMPILE_TEST
+ 	select DRM_BRIDGE_CONNECTOR
+ 	select DRM_CLIENT_SELECTION
+ 	select DRM_DISPLAY_HELPER

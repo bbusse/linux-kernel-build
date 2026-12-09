@@ -1,0 +1,85 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Björn Busse <bj.rn@baerlin.eu>
+Date: Wed, 9 Dec 2026 18:50:00 +0100
+Subject: riscv: dts: eswin: eic7700: Add the display controller and HDMI nodes
+
+The DC8000 at 0x502c0000 drives the DesignWare HDMI TX at 0x502a0000
+through its DPI output, endpoint 0 of port 0, as U-Boot does. Clocks
+and resets follow ESWIN's vendor device tree, the VO_ACLK feeds both
+the core and the AXI clock of the DC
+---
+--- a/arch/riscv/boot/dts/eswin/eic7700.dtsi
++++ b/arch/riscv/boot/dts/eswin/eic7700.dtsi
+@@ -701,6 +701,72 @@ usb1: usb@50490000 {
+ 			status = "disabled";
+ 		};
+ 
++		hdmi: hdmi@502a0000 {
++			compatible = "eswin,eic7700-dw-hdmi";
++			reg = <0x0 0x502a0000 0x0 0x20000>;
++			reg-io-width = <4>;
++			interrupt-parent = <&plic>;
++			interrupts = <274>;
++			clocks = <&clk EIC7700_CLK_GATE_VO_CFG_CLK>,
++				 <&clk EIC7700_CLK_GATE_VO_CR_CLK>;
++			clock-names = "iahb", "isfr";
++			resets = <&reset EIC7700_RESET_VO_HDMI_PRST>,
++				 <&reset EIC7700_RESET_VO_HDMI_PHY>,
++				 <&reset EIC7700_RESET_VO_HDMI>;
++			reset-names = "apb", "phy", "main";
++			status = "disabled";
++
++			ports {
++				#address-cells = <1>;
++				#size-cells = <0>;
++
++				port@0 {
++					reg = <0>;
++
++					hdmi_in: endpoint {
++						remote-endpoint = <&dc_out_dpi>;
++					};
++				};
++
++				hdmi_out: port@1 {
++					reg = <1>;
++				};
++			};
++		};
++
++		dc: display@502c0000 {
++			compatible = "eswin,eic7700-dc", "verisilicon,dc";
++			reg = <0x0 0x502c0000 0x0 0x10000>;
++			interrupt-parent = <&plic>;
++			interrupts = <238>;
++			clocks = <&clk EIC7700_CLK_GATE_VO_ACLK>,
++				 <&clk EIC7700_CLK_GATE_VO_ACLK>,
++				 <&clk EIC7700_CLK_GATE_VO_CFG_CLK>,
++				 <&clk EIC7700_CLK_GATE_VO_PIXEL_CLK>;
++			clock-names = "core", "axi", "ahb", "pix0";
++			resets = <&reset EIC7700_RESET_VO_DC>,
++				 <&reset EIC7700_RESET_VO_AXI>,
++				 <&reset EIC7700_RESET_VO_DC_PRST>;
++			reset-names = "core", "axi", "ahb";
++			status = "disabled";
++
++			ports {
++				#address-cells = <1>;
++				#size-cells = <0>;
++
++				port@0 {
++					#address-cells = <1>;
++					#size-cells = <0>;
++					reg = <0>;
++
++					dc_out_dpi: endpoint@0 {
++						reg = <0>;
++						remote-endpoint = <&hdmi_in>;
++					};
++				};
++			};
++		};
++
+ 		pvt0: sensor@50b00000 {
+ 			compatible = "eswin,eic7700-pvt";
+ 			reg = <0x0 0x50b00000 0x0 0x10000>;

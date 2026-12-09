@@ -1,0 +1,41 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Björn Busse <bj.rn@baerlin.eu>
+Date: Wed, 9 Dec 2026 18:00:00 +0100
+Subject: drm/verisilicon: Ignore DC interrupts until the DRM device exists
+
+U-Boot leaves the DC running with its vsync interrupt enabled. The PLIC
+line is edge triggered and latches it before probe, so the handler runs
+as soon as the IRQ is requested, while dc->drm_dev is still NULL, and
+vs_drm_handle_irq faults on drm_dev->crtcs
+
+Mask vblank on every output before requesting the IRQ and leave
+vs_drm_handle_irq early until the DRM device exists. The handler keeps
+acking the status: Unacked, the line stays asserted, the edge never
+comes again and the kernel disables the IRQ as unhandled
+---
+--- a/drivers/gpu/drm/verisilicon/vs_dc.c
++++ b/drivers/gpu/drm/verisilicon/vs_dc.c
+@@ -155,6 +155,10 @@ static int vs_dc_probe(struct platform_device *pdev)
+ 		}
+ 	}
+ 
++	/* Firmware may leave the vblank interrupt enabled */
++	for (i = 0; i < dc->identity.display_count; i++)
++		dc->funcs->disable_vblank(dc, i);
++
+ 	ret = devm_request_irq(dev, irq, vs_dc_irq_handler, 0,
+ 			       dev_name(dev), dc);
+ 	if (ret) {
+--- a/drivers/gpu/drm/verisilicon/vs_drm.c
++++ b/drivers/gpu/drm/verisilicon/vs_drm.c
+@@ -166,6 +166,10 @@ void vs_drm_handle_irq(struct vs_dc *dc, u32 irqs)
+ {
+ 	unsigned int i;
+ 
++	/* An edge latched before probe fires once the IRQ is requested */
++	if (!dc->drm_dev)
++		return;
++
+ 	for (i = 0; i < dc->identity.display_count; i++) {
+ 		if (irqs & VSDC_IRQ_VSYNC(i)) {
+ 			irqs &= ~VSDC_IRQ_VSYNC(i);

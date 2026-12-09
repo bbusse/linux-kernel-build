@@ -1,0 +1,32 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Joey Lu <yclu4@nuvoton.com>
+Date: Fri, 18 Sep 2026 03:05:00 +0000
+Subject: drm/verisilicon: add DCUltraLite chip identity to HWDB
+
+The Nuvoton MA35D1 chip contains a DCUltraLite display controller with
+model number 0x0 (sic, the model name contains no number either),
+revision 0x5560 and customer ID 0x305.  It has a similar register map
+with DC8000, only one display output and only 32x32 cursor supported.
+
+Signed-off-by: Joey Lu <yclu4@nuvoton.com>
+Reviewed-by: Icenowy Zheng <zhengxingda@iscas.ac.cn>
+---
+--- a/drivers/gpu/drm/verisilicon/vs_hwdb.c
++++ b/drivers/gpu/drm/verisilicon/vs_hwdb.c
+@@ -97,6 +97,16 @@ static struct vs_chip_identity vs_chip_identities[] = {
+ 		.max_cursor_size = 64,
+ 		.formats = &vs_formats_no_yuv444,
+ 	},
++	{
++		.model = 0x0,		/* DCUltraLite */
++		.revision = 0x5560,
++		.customer_id = 0x305,
++
++		.generation = VSDC_GEN_DC8000,
++		.display_count = 1,
++		.max_cursor_size = 32,
++		.formats = &vs_formats_no_yuv444,
++	},
+ };
+ 
+ int vs_fill_chip_identity(struct regmap *regs,

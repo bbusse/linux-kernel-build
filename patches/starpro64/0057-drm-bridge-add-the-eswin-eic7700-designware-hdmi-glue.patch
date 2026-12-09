@@ -1,0 +1,206 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Björn Busse <bj.rn@baerlin.eu>
+Date: Wed, 9 Dec 2026 18:40:00 +0100
+Subject: drm/bridge: Add the ESWIN EIC7700 DesignWare HDMI glue
+
+The HDMI 2.0 TX PHY (type 0xf3) takes the PLL dividers in register 0x11.
+Given mpll_cfg, dw-hdmi writes them to 0x15, the GMPCTRL of the 3D TX
+PHY, so the glue configures the PHY itself like the TH1520 one, which
+has the same PHY. The values are ESWIN's vendor tables merged into one,
+split at 165 MHz where the TX settings change
+---
+--- a/drivers/gpu/drm/bridge/Kconfig
++++ b/drivers/gpu/drm/bridge/Kconfig
+@@ -82,6 +82,16 @@ config DRM_DISPLAY_CONNECTOR
+ 	  on ARM-based platforms. Saying Y here when this driver is not needed
+ 	  will not cause any issue.
+ 
++config DRM_ESWIN_EIC7700_DW_HDMI
++	tristate "ESWIN EIC7700 DesignWare HDMI bridge"
++	depends on OF
++	depends on COMMON_CLK
++	depends on ARCH_ESWIN || COMPILE_TEST
++	select DRM_DW_HDMI
++	help
++	  Choose this to enable support for the internal HDMI bridge found
++	  on the ESWIN EIC7700 SoC.
++
+ config DRM_FSL_LDB
+ 	tristate "Freescale i.MX8MP LDB bridge"
+ 	depends on OF
+--- a/drivers/gpu/drm/bridge/Makefile
++++ b/drivers/gpu/drm/bridge/Makefile
+@@ -5,6 +5,7 @@ obj-$(CONFIG_DRM_CHIPONE_ICN6211) += chipone-icn6211.o
+ obj-$(CONFIG_DRM_CHRONTEL_CH7033) += chrontel-ch7033.o
+ obj-$(CONFIG_DRM_CROS_EC_ANX7688) += cros-ec-anx7688.o
+ obj-$(CONFIG_DRM_DISPLAY_CONNECTOR) += display-connector.o
++obj-$(CONFIG_DRM_ESWIN_EIC7700_DW_HDMI) += eic7700-dw-hdmi.o
+ obj-$(CONFIG_DRM_FSL_LDB) += fsl-ldb.o
+ 
+ tda998x-y := tda998x_drv.o
+--- /dev/null
++++ b/drivers/gpu/drm/bridge/eic7700-dw-hdmi.c
+@@ -0,0 +1,163 @@
++// SPDX-License-Identifier: GPL-2.0+
++/*
++ * ESWIN EIC7700 HDMI glue for the Synopsys DesignWare HDMI TX
++ *
++ * PHY settings from the ESWIN vendor driver. The HDMI 2.0 TX PHY takes the
++ * PLL dividers in 0x11, not the 3D TX PHY GMPCTRL the generic code writes
++ */
++
++#include <linux/bits.h>
++#include <linux/mod_devicetable.h>
++#include <linux/module.h>
++#include <linux/platform_device.h>
++#include <linux/reset.h>
++
++#include <drm/bridge/dw_hdmi.h>
++#include <drm/drm_modes.h>
++
++#define EIC7700_HDMI_PHY_CKCALCTRL	0x05
++#define EIC7700_HDMI_PHY_OPMODE_PLLCFG	0x06
++#define EIC7700_HDMI_PHY_CKSYMTXCTRL	0x09
++#define EIC7700_HDMI_PHY_VLEVCTRL	0x0e
++#define EIC7700_HDMI_PHY_PLLCURRGMPCTRL	0x10
++#define EIC7700_HDMI_PHY_PLLDIVCTRL	0x11
++#define EIC7700_HDMI_PHY_PLLPHBYCTRL	0x13
++#define EIC7700_HDMI_PHY_MSM_CTRL	0x17
++#define EIC7700_HDMI_PHY_TXTERM		0x19
++
++#define EIC7700_HDMI_PHY_CKCALCTRL_OVERRIDE	BIT(15)
++#define EIC7700_HDMI_PHY_MSM_CTRL_CKO_SEL_FB	(3 << 1)
++
++struct eic7700_hdmi_phy_params {
++	unsigned long mpixelclock;
++	u16 opmode_pllcfg;
++	u16 pllcurrgmpctrl;
++	u16 plldivctrl;
++	u16 cksymtxctrl;
++	u16 txterm;
++	u16 vlevctrl;
++};
++
++static const struct eic7700_hdmi_phy_params eic7700_hdmi_phy_params[] = {
++	{ 27000000,  0x0003, 0x0283, 0x0628, 0x8088, 0x0007, 0x0180 },
++	{ 54000000,  0x0002, 0x1183, 0x0614, 0x8088, 0x0007, 0x0180 },
++	{ 74250000,  0x0002, 0x1142, 0x0214, 0x8088, 0x0007, 0x0180 },
++	{ 108000000, 0x0001, 0x20c0, 0x060a, 0x8088, 0x0007, 0x0180 },
++	{ 148500000, 0x0001, 0x2080, 0x020a, 0x8088, 0x0007, 0x0180 },
++	{ 165000000, 0x0000, 0x3040, 0x0605, 0x8088, 0x0007, 0x0180 },
++	{ 235690000, 0x0000, 0x3040, 0x0605, 0x80c8, 0x0004, 0x0180 },
++	{ 297000000, 0x0000, 0x3041, 0x0205, 0x80c8, 0x0004, 0x0180 },
++	{ 371370000, 0x0640, 0x3041, 0x0205, 0x80f3, 0x0000, 0x0180 },
++	{ 594000000, 0x0640, 0x3080, 0x0005, 0x80f3, 0x0000, 0x0180 },
++};
++
++struct eic7700_hdmi {
++	struct dw_hdmi_plat_data plat_data;
++	struct dw_hdmi *dw_hdmi;
++};
++
++static enum drm_mode_status
++eic7700_hdmi_mode_valid(struct dw_hdmi *hdmi, void *data,
++			const struct drm_display_info *info,
++			const struct drm_display_mode *mode)
++{
++	if (mode->clock > 594000)
++		return MODE_CLOCK_HIGH;
++
++	return MODE_OK;
++}
++
++static int eic7700_hdmi_phy_configure(struct dw_hdmi *hdmi, void *data,
++				      unsigned long mpixelclock)
++{
++	const struct eic7700_hdmi_phy_params *p;
++	unsigned int i;
++
++	for (i = 0; i < ARRAY_SIZE(eic7700_hdmi_phy_params); i++)
++		if (mpixelclock <= eic7700_hdmi_phy_params[i].mpixelclock)
++			break;
++
++	if (i == ARRAY_SIZE(eic7700_hdmi_phy_params))
++		return -EINVAL;
++
++	p = &eic7700_hdmi_phy_params[i];
++	dw_hdmi_phy_i2c_write(hdmi, p->opmode_pllcfg,
++			      EIC7700_HDMI_PHY_OPMODE_PLLCFG);
++	dw_hdmi_phy_i2c_write(hdmi, p->pllcurrgmpctrl,
++			      EIC7700_HDMI_PHY_PLLCURRGMPCTRL);
++	dw_hdmi_phy_i2c_write(hdmi, p->plldivctrl, EIC7700_HDMI_PHY_PLLDIVCTRL);
++	dw_hdmi_phy_i2c_write(hdmi, 0, EIC7700_HDMI_PHY_PLLPHBYCTRL);
++	dw_hdmi_phy_i2c_write(hdmi, EIC7700_HDMI_PHY_MSM_CTRL_CKO_SEL_FB,
++			      EIC7700_HDMI_PHY_MSM_CTRL);
++	dw_hdmi_phy_i2c_write(hdmi, p->txterm, EIC7700_HDMI_PHY_TXTERM);
++	dw_hdmi_phy_i2c_write(hdmi, p->cksymtxctrl,
++			      EIC7700_HDMI_PHY_CKSYMTXCTRL);
++	dw_hdmi_phy_i2c_write(hdmi, p->vlevctrl, EIC7700_HDMI_PHY_VLEVCTRL);
++	dw_hdmi_phy_i2c_write(hdmi, EIC7700_HDMI_PHY_CKCALCTRL_OVERRIDE,
++			      EIC7700_HDMI_PHY_CKCALCTRL);
++
++	return 0;
++}
++
++static int eic7700_dw_hdmi_probe(struct platform_device *pdev)
++{
++	static const char * const resets[] = { "apb", "phy", "main" };
++	struct device *dev = &pdev->dev;
++	struct dw_hdmi_plat_data *plat_data;
++	struct reset_control *rst;
++	struct eic7700_hdmi *hdmi;
++	unsigned int i;
++
++	hdmi = devm_kzalloc(dev, sizeof(*hdmi), GFP_KERNEL);
++	if (!hdmi)
++		return -ENOMEM;
++
++	for (i = 0; i < ARRAY_SIZE(resets); i++) {
++		rst = devm_reset_control_get_exclusive_deasserted(dev, resets[i]);
++		if (IS_ERR(rst))
++			return dev_err_probe(dev, PTR_ERR(rst),
++					     "Unable to get %s reset\n",
++					     resets[i]);
++	}
++
++	plat_data = &hdmi->plat_data;
++	plat_data->output_port = 1;
++	plat_data->mode_valid = eic7700_hdmi_mode_valid;
++	plat_data->configure_phy = eic7700_hdmi_phy_configure;
++	plat_data->priv_data = hdmi;
++
++	hdmi->dw_hdmi = dw_hdmi_probe(pdev, plat_data);
++	if (IS_ERR(hdmi->dw_hdmi))
++		return PTR_ERR(hdmi->dw_hdmi);
++
++	platform_set_drvdata(pdev, hdmi);
++
++	return 0;
++}
++
++static void eic7700_dw_hdmi_remove(struct platform_device *pdev)
++{
++	struct eic7700_hdmi *hdmi = platform_get_drvdata(pdev);
++
++	dw_hdmi_remove(hdmi->dw_hdmi);
++}
++
++static const struct of_device_id eic7700_dw_hdmi_of_table[] = {
++	{ .compatible = "eswin,eic7700-dw-hdmi" },
++	{ /* Sentinel */ },
++};
++MODULE_DEVICE_TABLE(of, eic7700_dw_hdmi_of_table);
++
++static struct platform_driver eic7700_dw_hdmi_platform_driver = {
++	.probe		= eic7700_dw_hdmi_probe,
++	.remove		= eic7700_dw_hdmi_remove,
++	.driver		= {
++		.name	= "eic7700-dw-hdmi",
++		.of_match_table = eic7700_dw_hdmi_of_table,
++	},
++};
++
++module_platform_driver(eic7700_dw_hdmi_platform_driver);
++
++MODULE_DESCRIPTION("ESWIN EIC7700 HDMI Encoder Driver");
++MODULE_LICENSE("GPL");
