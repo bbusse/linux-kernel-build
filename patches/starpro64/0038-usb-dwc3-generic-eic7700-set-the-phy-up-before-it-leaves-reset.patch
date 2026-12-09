@@ -1,0 +1,61 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Björn Busse <bj.rn@baerlin.eu>
+Date: Tue, 8 Dec 2026 02:41:00 +0100
+Subject: usb: dwc3: generic: eic7700: Set the PHY up before it leaves reset
+
+On the StarPro64 the probe hangs the CPU.
+Do what the RockOS 7.0.y glue does: Program the PHY reference clock and
+the MPLL, then write the whole bus register, which clears the PHY reset
+in bit 25, releases the controller soft reset and keeps the clocks on
+---
+--- a/drivers/usb/dwc3/dwc3-generic-plat.c
++++ b/drivers/usb/dwc3/dwc3-generic-plat.c
+@@ -19,8 +19,12 @@
+ #define EIC7700_HSP_BUS_FILTER_EN	BIT(0)
+ #define EIC7700_HSP_BUS_CLKEN_GM	BIT(9)
+ #define EIC7700_HSP_BUS_CLKEN_GS	BIT(16)
++#define EIC7700_HSP_BUS_SW_RST_N	BIT(24)
++#define EIC7700_HSP_BUS_CLK_EN		BIT(28)
+ #define EIC7700_HSP_AXI_LP_XM_CSYSREQ	BIT(0)
+ #define EIC7700_HSP_AXI_LP_XS_CSYSREQ	BIT(16)
++#define EIC7700_HSP_USB_REF_XTAL24M	0x2a
++#define EIC7700_HSP_USB_MPLL_DEFAULT	0x0
+ 
+ struct dwc3_generic {
+ 	struct device		*dev;
+@@ -47,9 +51,10 @@
+ 	struct device *dev = dwc3g->dev;
+ 	struct regmap *regmap;
+ 	u32 hsp_usb_axi_lp;
++	u32 hsp_usb_mpll;
+ 	u32 hsp_usb_bus;
+-	u32 args[2];
+-	u32 val;
++	u32 hsp_usb_ref;
++	u32 args[4];
+ 
+ 	regmap = syscon_regmap_lookup_by_phandle_args(dev->of_node,
+ 						      "eswin,hsp-sp-csr",
+@@ -61,10 +66,19 @@
+ 
+ 	hsp_usb_bus       = args[0];
+ 	hsp_usb_axi_lp    = args[1];
++	hsp_usb_ref       = args[2];
++	hsp_usb_mpll      = args[3];
+ 
+-	regmap_read(regmap, hsp_usb_bus, &val);
+-	regmap_write(regmap, hsp_usb_bus, val | EIC7700_HSP_BUS_FILTER_EN |
+-		     EIC7700_HSP_BUS_CLKEN_GM | EIC7700_HSP_BUS_CLKEN_GS);
++	/*
++	 * Set the PHY reference and MPLL up for the 24 MHz crystal before the
++	 * bus register write takes the PHY out of reset. That write replaces
++	 * the whole register: Bit 25 is the PHY reset, set after power on
++	 */
++	regmap_write(regmap, hsp_usb_ref, EIC7700_HSP_USB_REF_XTAL24M);
++	regmap_write(regmap, hsp_usb_mpll, EIC7700_HSP_USB_MPLL_DEFAULT);
++	regmap_write(regmap, hsp_usb_bus, EIC7700_HSP_BUS_FILTER_EN |
++		     EIC7700_HSP_BUS_CLKEN_GM | EIC7700_HSP_BUS_CLKEN_GS |
++		     EIC7700_HSP_BUS_SW_RST_N | EIC7700_HSP_BUS_CLK_EN);
+ 
+ 	regmap_write(regmap, hsp_usb_axi_lp, EIC7700_HSP_AXI_LP_XM_CSYSREQ |
+ 		     EIC7700_HSP_AXI_LP_XS_CSYSREQ);

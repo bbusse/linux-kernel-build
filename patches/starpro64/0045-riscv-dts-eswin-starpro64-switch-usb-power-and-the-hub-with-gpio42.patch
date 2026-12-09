@@ -1,0 +1,54 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Björn Busse <bj.rn@baerlin.eu>
+Date: Tue, 8 Dec 2026 23:00:00 +0100
+Subject: riscv: dts: eswin: starpro64: Switch USB power and the hub with GPIO42
+
+GPIO42, the usb0_pwren pad, drives USB_PWREN. Through Q20 it enables
+the VBUS switches of all four ports, through Q21 it drives HUB_DRV,
+the RESETn of the GL850G. Nothing in Linux drove it, so both were
+whatever the boot loader left. The vendor U-Boot muxes the pad to GPIO
+and drives it from its xHCI driver, after which Linux saw the hub on
+usb1 but no device behind it. Keep it high from a fixed regulator
+
+GPIO43, which the hub node used as its reset, is not connected, the
+schematic lists it as unused. The binding allows no supply for this
+hub, so the hub node keeps neither
+---
+--- a/arch/riscv/boot/dts/eswin/eic7700-pine64-starpro64.dts
++++ b/arch/riscv/boot/dts/eswin/eic7700-pine64-starpro64.dts
+@@ -48,6 +48,19 @@
+ 		reg = <0x0 0x80000000 0x8 0x00000000>;
+ 	};
+ 
++	vbus: regulator-vbus {
++		compatible = "regulator-fixed";
++		regulator-name = "vbus";
++		regulator-min-microvolt = <5000000>;
++		regulator-max-microvolt = <5000000>;
++		regulator-always-on;
++		regulator-boot-on;
++		enable-active-high;
++		gpio = <&gpioB 10 GPIO_ACTIVE_HIGH>;
++		pinctrl-names = "default";
++		pinctrl-0 = <&gpio42_pins>;
++	};
++
+ 	vcc_1v8: regulator-vcc1v8 {
+ 		compatible = "regulator-fixed";
+ 		regulator-name = "vcc1v8";
+@@ -217,15 +230,12 @@
+ &usb1 {
+ 	#address-cells = <1>;
+ 	#size-cells = <0>;
+-	pinctrl-names = "default";
+-	pinctrl-0 = <&gpio43_pins>;
+ 	snps,dis_u3_susphy_quirk;
+ 	status = "okay";
+ 
+ 	hub@1 {
+ 		compatible = "usb5e3,608";
+ 		reg = <1>;
+-		reset-gpios = <&gpioB 11 GPIO_ACTIVE_LOW>;
+ 	};
+ };
+ 

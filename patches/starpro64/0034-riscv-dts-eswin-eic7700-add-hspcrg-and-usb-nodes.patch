@@ -1,0 +1,97 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Björn Busse <bj.rn@baerlin.eu>
+Date: Sun, 6 Dec 2026 23:00:00 +0100
+Subject: riscv: dts: eswin: eic7700: Add hspcrg and USB nodes
+
+hspcrg shares 0x50440000 with the hsp_sp_csr syscon as in RockOS 7.0.y.
+It claims the region, the syscon maps it unclaimed. Its gates are all
+CLK_IGNORE_UNUSED, so the MMC gates the MMC nodes do not name stay on.
+The AXI low power offset is 0x808 as in the vendor and RockOS trees, not
+the 0x818 of the binding example. The PHY reference and MPLL offsets
+follow it, and the usb_phy reset is left out as in RockOS: The glue
+takes the PHY out of reset once those are set. High speed only, as
+RockOS has it
+---
+--- a/arch/riscv/boot/dts/eswin/eic7700.dtsi
++++ b/arch/riscv/boot/dts/eswin/eic7700.dtsi
+@@ -6,6 +6,8 @@
+ /dts-v1/;
+ 
+ #include <dt-bindings/clock/eswin,eic7700-clock.h>
++#include <dt-bindings/clock/eswin,eic7700-hspcrg.h>
++#include <dt-bindings/reset/eswin,eic7700-hspcrg.h>
+ #include <dt-bindings/reset/eswin,eic7700-reset.h>
+ #include <dt-bindings/riscv/physical-memory.h>
+ #include "eic7700-opptable.dtsi"
+@@ -284,6 +286,17 @@
+ 			status = "disable";
+ 		};
+ 
++		hspcrg: clock-controller@50440000 {
++			compatible = "eswin,eic7700-hspcrg";
++			reg = <0x0 0x50440000 0x0 0x2000>;
++			clocks = <&clk EIC7700_CLK_GATE_HSP_CFG_CLK>,
++				 <&clk EIC7700_CLK_FIXED_FACTOR_CLK_1M_DIV24>,
++				 <&clk EIC7700_CLK_GATE_HSP_SATA_OOB_CLK>;
++			clock-names = "cfg", "mmc", "sata";
++			#clock-cells = <1>;
++			#reset-cells = <1>;
++		};
++
+ 		sata_phy: sata-phy@50440300 {
+ 			compatible = "eswin,eic7700-sata-phy";
+ 			reg = <0x0 0x50440300 0x0 0x40>;
+@@ -605,5 +618,53 @@
+ 				reset-names = "perst";
+ 			};
+ 		};
++
++		usb0: usb@50480000 {
++			compatible = "eswin,eic7700-dwc3";
++			reg = <0x0 0x50480000 0x0 0x10000>;
++			clocks = <&clk EIC7700_CLK_GATE_HSP_ACLK>,
++				 <&clk EIC7700_CLK_GATE_HSP_CFG_CLK>,
++				 <&hspcrg EIC7700_HSP_CLK_GATE_USB0>;
++			clock-names = "aclk", "cfg", "usb_en";
++			interrupts = <85>;
++			interrupt-names = "peripheral";
++			resets = <&reset EIC7700_RESET_USB0_VAUX>,
++				 <&hspcrg EIC7700_HSP_RST_USB0>;
++			reset-names = "vaux", "usb_rst";
++			dr_mode = "host";
++			maximum-speed = "high-speed";
++			phy_type = "utmi";
++			snps,dis_enblslpm_quirk;
++			snps,dis-u2-freeclk-exists-quirk;
++			snps,dis_u2_susphy_quirk;
++			snps,dis-del-phy-power-chg-quirk;
++			snps,parkmode-disable-ss-quirk;
++			eswin,hsp-sp-csr = <&hsp_sp_csr 0x800 0x808 0x83c 0x840>;
++			status = "disabled";
++		};
++
++		usb1: usb@50490000 {
++			compatible = "eswin,eic7700-dwc3";
++			reg = <0x0 0x50490000 0x0 0x10000>;
++			clocks = <&clk EIC7700_CLK_GATE_HSP_ACLK>,
++				 <&clk EIC7700_CLK_GATE_HSP_CFG_CLK>,
++				 <&hspcrg EIC7700_HSP_CLK_GATE_USB1>;
++			clock-names = "aclk", "cfg", "usb_en";
++			interrupts = <86>;
++			interrupt-names = "peripheral";
++			resets = <&reset EIC7700_RESET_USB1_VAUX>,
++				 <&hspcrg EIC7700_HSP_RST_USB1>;
++			reset-names = "vaux", "usb_rst";
++			dr_mode = "host";
++			maximum-speed = "high-speed";
++			phy_type = "utmi";
++			snps,dis_enblslpm_quirk;
++			snps,dis-u2-freeclk-exists-quirk;
++			snps,dis_u2_susphy_quirk;
++			snps,dis-del-phy-power-chg-quirk;
++			snps,parkmode-disable-ss-quirk;
++			eswin,hsp-sp-csr = <&hsp_sp_csr 0x900 0x908 0x93c 0x940>;
++			status = "disabled";
++		};
+ 	};
+ };

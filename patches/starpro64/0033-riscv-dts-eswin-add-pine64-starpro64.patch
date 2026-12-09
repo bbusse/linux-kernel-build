@@ -1,0 +1,157 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Björn Busse <bj.rn@baerlin.eu>
+Date: Sun, 6 Dec 2026 21:00:00 +0100
+Subject: riscv: dts: eswin: Add the Pine64 StarPro64
+
+EIC7700X board with eMMC, microSD, two RGMII PHYs on gmac0 and gmac1 and
+a PCIe Gen3 x4 slot. The v2.0 schematic shows RTL8211F, boards ship with
+YT8531, so the PHY nodes name no compatible. Both are strapped to MDIO
+address 1 and reset through GPIO94 and GPIO16, as MDIO bus resets so
+they are out of reset before the bus scan. The gmac1 delays are those
+RockOS uses, plus the 2 ns the clk-inversion MAC adds in silicon. The
+eMMC data strobe is wired to RST, so HS200 is the limit
+---
+--- a/Documentation/devicetree/bindings/riscv/eswin.yaml
++++ b/Documentation/devicetree/bindings/riscv/eswin.yaml
+@@ -21,6 +21,7 @@
+     oneOf:
+       - items:
+           - enum:
++              - pine64,starpro64
+               - sifive,hifive-premier-p550
+           - const: eswin,eic7700
+ 
+--- a/arch/riscv/boot/dts/eswin/Makefile
++++ b/arch/riscv/boot/dts/eswin/Makefile
+@@ -1,3 +1,4 @@
+ # SPDX-License-Identifier: GPL-2.0
+ dtb-$(CONFIG_ARCH_ESWIN) += eic7700-hifive-premier-p550.dtb
++dtb-$(CONFIG_ARCH_ESWIN) += eic7700-pine64-starpro64.dtb
+ dtb-$(CONFIG_ARCH_ESWIN) += eic7700-sbc-a1.dtb
+--- /dev/null
++++ b/arch/riscv/boot/dts/eswin/eic7700-pine64-starpro64.dts
+@@ -0,0 +1,124 @@
++// SPDX-License-Identifier: (GPL-2.0 OR MIT)
++
++/dts-v1/;
++
++#include <dt-bindings/gpio/gpio.h>
++#include "eic7700.dtsi"
++#include "eic7700-pinctrl.dtsi"
++
++/ {
++	compatible = "pine64,starpro64", "eswin,eic7700";
++	model = "Pine64 StarPro64";
++
++	aliases {
++		ethernet0 = &gmac0;
++		ethernet1 = &gmac1;
++		mmc0 = &sdhci_emmc;
++		mmc1 = &sdio0;
++		serial0 = &uart0;
++	};
++
++	chosen {
++		stdout-path = "serial0:115200n8";
++	};
++
++	memory@80000000 {
++		device_type = "memory";
++		reg = <0x0 0x80000000 0x8 0x00000000>;
++	};
++
++	vcc_1v8: regulator-vcc1v8 {
++		compatible = "regulator-fixed";
++		regulator-name = "vcc1v8";
++		regulator-always-on;
++		regulator-boot-on;
++		regulator-min-microvolt = <1800000>;
++		regulator-max-microvolt = <1800000>;
++	};
++
++	xtal24m: oscillator {
++		compatible = "fixed-clock";
++		clock-frequency = <24000000>;
++		clock-output-names = "xtal24m";
++		#clock-cells = <0>;
++	};
++};
++
++&clk {
++	status = "okay";
++};
++
++&gmac0 {
++	pinctrl-names = "default";
++	pinctrl-0 = <&gpio94_pins>;
++	phy-handle = <&gmac0_phy>;
++	status = "okay";
++
++	mdio {
++		reset-gpios = <&gpioC 30 GPIO_ACTIVE_LOW>;
++		reset-delay-us = <10000>;
++		reset-post-delay-us = <80000>;
++		status = "okay";
++		/delete-node/ ethernet-phy@0;
++
++		gmac0_phy: ethernet-phy@1 {
++			reg = <1>;
++		};
++	};
++};
++
++&gmac1 {
++	pinctrl-names = "default";
++	pinctrl-0 = <&gpio16_pins>;
++	phy-handle = <&gmac1_phy>;
++	rx-internal-delay-ps = <700>;
++	tx-internal-delay-ps = <2400>;
++	status = "okay";
++};
++
++&gmac1_mdio {
++	reset-gpios = <&gpioA 16 GPIO_ACTIVE_LOW>;
++	reset-delay-us = <10000>;
++	reset-post-delay-us = <80000>;
++
++	gmac1_phy: ethernet-phy@1 {
++		reg = <1>;
++	};
++};
++
++&pcie {
++	status = "okay";
++};
++
++&pinctrl {
++	status = "okay";
++
++	sd0_cd_pins: sd0-cd-pins {
++		pins = "mode_set0";
++		function = "gpio";
++		input-enable;
++		bias-pull-up;
++	};
++};
++
++&reset {
++	status = "okay";
++};
++
++&sdhci_emmc {
++	/delete-property/ mmc-hs400-1_8v;
++	mmc-hs200-1_8v;
++	status = "okay";
++};
++
++&sdio0 {
++	pinctrl-names = "default";
++	pinctrl-0 = <&sd0_cd_pins>;
++	cd-gpios = <&gpioA 13 GPIO_ACTIVE_LOW>;
++	disable-wp;
++	status = "okay";
++};
++
++&uart0 {
++	status = "okay";
++};

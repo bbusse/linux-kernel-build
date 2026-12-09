@@ -1,0 +1,199 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Björn Busse <bj.rn@baerlin.eu>
+Date: Tue, 8 Dec 2026 15:30:00 +0100
+Subject: riscv: dts: eswin: eic7700: Add I2C and watchdog nodes
+
+Add the ten LSP I2C controllers as in RockOS, the two always on I2C
+controllers at 0x51830000 and 0x51838000 as in the vendor tree and the
+four DesignWare watchdogs. The always on controllers' resets are the
+ones the reset driver calls ANO0 and ANO1
+---
+--- a/arch/riscv/boot/dts/eswin/eic7700.dtsi
++++ b/arch/riscv/boot/dts/eswin/eic7700.dtsi
+@@ -711,6 +711,186 @@
+ 			label = "pvt0";
+ 			resets = <&reset EIC7700_RESET_PVT0>;
+ 			#thermal-sensor-cells = <0>;
++		};
++
++		i2c0: i2c@50950000 {
++			compatible = "snps,designware-i2c";
++			reg = <0x0 0x50950000 0x0 0x8000>;
++			clocks = <&clk EIC7700_CLK_GATE_LSP_I2C0_PCLK>;
++			clock-frequency = <100000>;
++			interrupts = <105>;
++			resets = <&reset EIC7700_RESET_I2C0>;
++			#address-cells = <1>;
++			#size-cells = <0>;
++			status = "disabled";
++		};
++
++		i2c1: i2c@50960000 {
++			compatible = "snps,designware-i2c";
++			reg = <0x0 0x50960000 0x0 0x8000>;
++			clocks = <&clk EIC7700_CLK_GATE_LSP_I2C1_PCLK>;
++			clock-frequency = <100000>;
++			interrupts = <106>;
++			resets = <&reset EIC7700_RESET_I2C1>;
++			#address-cells = <1>;
++			#size-cells = <0>;
++			status = "disabled";
++		};
++
++		i2c2: i2c@50970000 {
++			compatible = "snps,designware-i2c";
++			reg = <0x0 0x50970000 0x0 0x8000>;
++			clocks = <&clk EIC7700_CLK_GATE_LSP_I2C2_PCLK>;
++			clock-frequency = <100000>;
++			interrupts = <107>;
++			resets = <&reset EIC7700_RESET_I2C2>;
++			#address-cells = <1>;
++			#size-cells = <0>;
++			status = "disabled";
++		};
++
++		i2c3: i2c@50980000 {
++			compatible = "snps,designware-i2c";
++			reg = <0x0 0x50980000 0x0 0x8000>;
++			clocks = <&clk EIC7700_CLK_GATE_LSP_I2C3_PCLK>;
++			clock-frequency = <100000>;
++			interrupts = <108>;
++			resets = <&reset EIC7700_RESET_I2C3>;
++			#address-cells = <1>;
++			#size-cells = <0>;
++			status = "disabled";
++		};
++
++		i2c4: i2c@50990000 {
++			compatible = "snps,designware-i2c";
++			reg = <0x0 0x50990000 0x0 0x8000>;
++			clocks = <&clk EIC7700_CLK_GATE_LSP_I2C4_PCLK>;
++			clock-frequency = <100000>;
++			interrupts = <109>;
++			resets = <&reset EIC7700_RESET_I2C4>;
++			#address-cells = <1>;
++			#size-cells = <0>;
++			status = "disabled";
++		};
++
++		i2c5: i2c@509a0000 {
++			compatible = "snps,designware-i2c";
++			reg = <0x0 0x509a0000 0x0 0x8000>;
++			clocks = <&clk EIC7700_CLK_GATE_LSP_I2C5_PCLK>;
++			clock-frequency = <100000>;
++			interrupts = <110>;
++			resets = <&reset EIC7700_RESET_I2C5>;
++			#address-cells = <1>;
++			#size-cells = <0>;
++			status = "disabled";
++		};
++
++		i2c6: i2c@509b0000 {
++			compatible = "snps,designware-i2c";
++			reg = <0x0 0x509b0000 0x0 0x8000>;
++			clocks = <&clk EIC7700_CLK_GATE_LSP_I2C6_PCLK>;
++			clock-frequency = <100000>;
++			interrupts = <111>;
++			resets = <&reset EIC7700_RESET_I2C6>;
++			#address-cells = <1>;
++			#size-cells = <0>;
++			status = "disabled";
++		};
++
++		i2c7: i2c@509c0000 {
++			compatible = "snps,designware-i2c";
++			reg = <0x0 0x509c0000 0x0 0x8000>;
++			clocks = <&clk EIC7700_CLK_GATE_LSP_I2C7_PCLK>;
++			clock-frequency = <100000>;
++			interrupts = <112>;
++			resets = <&reset EIC7700_RESET_I2C7>;
++			#address-cells = <1>;
++			#size-cells = <0>;
++			status = "disabled";
+ 		};
++
++		i2c8: i2c@509d0000 {
++			compatible = "snps,designware-i2c";
++			reg = <0x0 0x509d0000 0x0 0x8000>;
++			clocks = <&clk EIC7700_CLK_GATE_LSP_I2C8_PCLK>;
++			clock-frequency = <100000>;
++			interrupts = <113>;
++			resets = <&reset EIC7700_RESET_I2C8>;
++			#address-cells = <1>;
++			#size-cells = <0>;
++			status = "disabled";
++		};
++
++		i2c9: i2c@509e0000 {
++			compatible = "snps,designware-i2c";
++			reg = <0x0 0x509e0000 0x0 0x8000>;
++			clocks = <&clk EIC7700_CLK_GATE_LSP_I2C9_PCLK>;
++			clock-frequency = <100000>;
++			interrupts = <114>;
++			resets = <&reset EIC7700_RESET_I2C9>;
++			#address-cells = <1>;
++			#size-cells = <0>;
++			status = "disabled";
++		};
++
++		i2c10: i2c@51830000 {
++			compatible = "snps,designware-i2c";
++			reg = <0x0 0x51830000 0x0 0x8000>;
++			clocks = <&clk EIC7700_CLK_GATE_AON_I2C0_PCLK>;
++			clock-frequency = <100000>;
++			interrupts = <290>;
++			resets = <&reset EIC7700_RESET_ANO0>;
++			#address-cells = <1>;
++			#size-cells = <0>;
++			status = "disabled";
++		};
++
++		i2c11: i2c@51838000 {
++			compatible = "snps,designware-i2c";
++			reg = <0x0 0x51838000 0x0 0x8000>;
++			clocks = <&clk EIC7700_CLK_GATE_AON_I2C1_PCLK>;
++			clock-frequency = <100000>;
++			interrupts = <291>;
++			resets = <&reset EIC7700_RESET_ANO1>;
++			#address-cells = <1>;
++			#size-cells = <0>;
++			status = "disabled";
++		};
++
++		wdt0: watchdog@50800000 {
++			compatible = "snps,dw-wdt";
++			reg = <0x0 0x50800000 0x0 0x4000>;
++			clocks = <&clk EIC7700_CLK_GATE_LSP_WDT0_PCLK>;
++			interrupts = <87>;
++			resets = <&reset EIC7700_RESET_WDT0>;
++			status = "disabled";
++		};
++
++		wdt1: watchdog@50804000 {
++			compatible = "snps,dw-wdt";
++			reg = <0x0 0x50804000 0x0 0x4000>;
++			clocks = <&clk EIC7700_CLK_GATE_LSP_WDT1_PCLK>;
++			interrupts = <88>;
++			resets = <&reset EIC7700_RESET_WDT1>;
++			status = "disabled";
++		};
++
++		wdt2: watchdog@50808000 {
++			compatible = "snps,dw-wdt";
++			reg = <0x0 0x50808000 0x0 0x4000>;
++			clocks = <&clk EIC7700_CLK_GATE_LSP_WDT2_PCLK>;
++			interrupts = <89>;
++			resets = <&reset EIC7700_RESET_WDT2>;
++			status = "disabled";
++		};
++
++		wdt3: watchdog@5080c000 {
++			compatible = "snps,dw-wdt";
++			reg = <0x0 0x5080c000 0x0 0x4000>;
++			clocks = <&clk EIC7700_CLK_GATE_LSP_WDT3_PCLK>;
++			interrupts = <90>;
++			resets = <&reset EIC7700_RESET_WDT3>;
++			status = "disabled";
++		};
+ 	};
+ };

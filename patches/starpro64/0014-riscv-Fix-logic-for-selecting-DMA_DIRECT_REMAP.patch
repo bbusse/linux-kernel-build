@@ -1,0 +1,59 @@
+From 36998cd77c69d1dd22116cd2c979e676b3cad85a Mon Sep 17 00:00:00 2001
+From: Samuel Holland <samuel.holland@sifive.com>
+Date: Wed, 12 Nov 2025 17:45:31 -0800
+Subject: [PATCH] riscv: Fix logic for selecting DMA_DIRECT_REMAP
+
+DMA_DIRECT_REMAP allows the kernel to make pages coherent for DMA by
+remapping them in the page tables with a different pgprot_t value. On
+RISC-V, this is supported by the page-based memory type extensions
+(Svpbmt and Xtheadmae). It is independent from the software cache
+maintenance extensions (Zicbom and Xtheadcmo).
+
+Signed-off-by: Samuel Holland <samuel.holland@sifive.com>
+
+Upstream-Status: Submitted [https://lore.kernel.org/all/20251113014656.2605447-1-samuel.holland@sifive.com]
+---
+ arch/riscv/Kconfig        | 2 +-
+ arch/riscv/Kconfig.errata | 2 +-
+ 2 files changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/arch/riscv/Kconfig b/arch/riscv/Kconfig
+index 5874ca30f4f6..b27d7fee1342 100644
+--- a/arch/riscv/Kconfig
++++ b/arch/riscv/Kconfig
+@@ -618,6 +618,7 @@ config RISCV_ISA_SVPBMT
+ 	depends on 64BIT && MMU
+ 	depends on RISCV_ALTERNATIVE
+ 	default y
++	select DMA_DIRECT_REMAP
+ 	help
+ 	   Add support for the Svpbmt ISA-extension (Supervisor-mode:
+ 	   page-based memory types) in the kernel when it is detected at boot.
+@@ -831,7 +832,6 @@ config RISCV_ISA_ZICBOM
+ 	depends on RISCV_ALTERNATIVE
+ 	default y
+ 	select RISCV_DMA_NONCOHERENT
+-	select DMA_DIRECT_REMAP
+ 	help
+ 	   Add support for the Zicbom extension (Cache Block Management
+ 	   Operations) and enable its use in the kernel when it is detected
+diff --git a/arch/riscv/Kconfig.errata b/arch/riscv/Kconfig.errata
+index 622ade116a2d..b055d1dc8558 100644
+--- a/arch/riscv/Kconfig.errata
++++ b/arch/riscv/Kconfig.errata
+@@ -123,6 +123,7 @@ config ERRATA_THEAD
+ config ERRATA_THEAD_MAE
+ 	bool "Apply T-Head's memory attribute extension (XTheadMae) errata"
+ 	depends on ERRATA_THEAD && 64BIT && MMU
++	select DMA_DIRECT_REMAP
+ 	select RISCV_ALTERNATIVE_EARLY
+ 	default y
+ 	help
+@@ -134,7 +135,6 @@ config ERRATA_THEAD_MAE
+ config ERRATA_THEAD_CMO
+ 	bool "Apply T-Head cache management errata"
+ 	depends on ERRATA_THEAD && MMU
+-	select DMA_DIRECT_REMAP
+ 	select RISCV_DMA_NONCOHERENT
+ 	select RISCV_NONSTANDARD_CACHE_OPS
+ 	default y

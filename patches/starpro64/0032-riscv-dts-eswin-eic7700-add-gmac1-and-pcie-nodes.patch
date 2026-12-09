@@ -1,0 +1,105 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Björn Busse <bj.rn@baerlin.eu>
+Date: Sun, 6 Dec 2026 21:00:00 +0100
+Subject: riscv: dts: eswin: eic7700: Add gmac1 and PCIe nodes
+
+The second RGMII MAC needs RX clock inversion at 1000 Mbps and adds 2 ns
+of TX delay in silicon, hence the clk-inversion compatible. The PCIe
+root complex takes one Gen3 x4 root port, PERST# is a reset line of the
+SoC reset controller
+---
+--- a/arch/riscv/boot/dts/eswin/eic7700.dtsi
++++ b/arch/riscv/boot/dts/eswin/eic7700.dtsi
+@@ -5,6 +5,8 @@
+ 
+ /dts-v1/;
+ 
++#include <dt-bindings/clock/eswin,eic7700-clock.h>
++#include <dt-bindings/reset/eswin,eic7700-reset.h>
+ #include <dt-bindings/riscv/physical-memory.h>
+ #include "eic7700-opptable.dtsi"
+ 
+@@ -525,7 +527,83 @@
+ 			ports-implemented = <0x1>;
+ 			resets = <&reset 96>;
+ 			reset-names = "arst";
++			status = "disabled";
++		};
++
++		gmac1: ethernet@50410000 {
++			compatible = "eswin,eic7700-qos-eth-clk-inversion", "snps,dwmac-5.20";
++			reg = <0x0 0x50410000 0x0 0x10000>;
++			interrupts = <70>;
++			interrupt-names = "macirq";
++			clocks = <&clk EIC7700_CLK_GATE_HSP_ACLK>,
++				 <&clk EIC7700_CLK_GATE_HSP_CFG_CLK>,
++				 <&clk EIC7700_CLK_MUX_SYSCFG_CLK_ROOT_2MUX1_GFREE>,
++				 <&clk EIC7700_CLK_GATE_HSP_ETH1_CORE_CLK>;
++			clock-names = "axi", "cfg", "stmmaceth", "tx";
++			resets = <&reset EIC7700_RESET_HSP_ETH1_ARST>;
++			reset-names = "stmmaceth";
++			eswin,hsp-sp-csr = <&hsp_sp_csr 0x200 0x208 0x218 0x214 0x21c>;
++			phy-mode = "rgmii-id";
++			snps,axi-config = <&stmmac_axi_setup_gmac1>;
++			snps,aal;
++			snps,fixed-burst;
++			snps,tso;
++			status = "disabled";
++
++			stmmac_axi_setup_gmac1: stmmac-axi-config {
++				snps,blen = <0 0 0 0 16 8 4>;
++				snps,rd_osr_lmt = <2>;
++				snps,wr_osr_lmt = <2>;
++			};
++
++			gmac1_mdio: mdio {
++				compatible = "snps,dwmac-mdio";
++				#address-cells = <1>;
++				#size-cells = <0>;
++			};
++		};
++
++		pcie: pcie@54000000 {
++			compatible = "eswin,eic7700-pcie";
++			reg = <0x0 0x54000000 0x0 0x4000000>,
++			      <0x0 0x40000000 0x0 0x800000>,
++			      <0x0 0x50000000 0x0 0x100000>;
++			reg-names = "dbi", "config", "elbi";
++			#address-cells = <3>;
++			#size-cells = <2>;
++			#interrupt-cells = <1>;
++			ranges = <0x01000000 0x0 0x40800000 0x0 0x40800000 0x0 0x800000>,
++				 <0x02000000 0x0 0x41000000 0x0 0x41000000 0x0 0xf000000>,
++				 <0x43000000 0x80 0x00000000 0x80 0x00000000 0x2 0x00000000>;
++			bus-range = <0x0 0xff>;
++			clocks = <&clk EIC7700_CLK_GATE_PCIET_ACLK>,
++				 <&clk EIC7700_CLK_GATE_PCIET_CFG_CLK>,
++				 <&clk EIC7700_CLK_GATE_PCIET_CR_CLK>,
++				 <&clk EIC7700_CLK_GATE_PCIET_AUX_CLK>;
++			clock-names = "mstr", "dbi", "phy_reg", "aux";
++			resets = <&reset EIC7700_RESET_PCIE_CFG>,
++				 <&reset EIC7700_RESET_PCIE_POWEUP>;
++			reset-names = "dbi", "pwr";
++			interrupts = <220>, <179>, <180>, <181>, <182>;
++			interrupt-names = "msi", "inta", "intb", "intc", "intd";
++			interrupt-map-mask = <0x0 0x0 0x0 0x7>;
++			interrupt-map = <0x0 0x0 0x0 0x1 &plic 179>,
++					<0x0 0x0 0x0 0x2 &plic 180>,
++					<0x0 0x0 0x0 0x3 &plic 181>,
++					<0x0 0x0 0x0 0x4 &plic 182>;
++			device_type = "pci";
+ 			status = "disabled";
++
++			pcie_rp: pcie@0 {
++				reg = <0x0 0x0 0x0 0x0 0x0>;
++				#address-cells = <3>;
++				#size-cells = <2>;
++				ranges;
++				device_type = "pci";
++				num-lanes = <4>;
++				resets = <&reset EIC7700_RESET_PCIE_PERST>;
++				reset-names = "perst";
++			};
+ 		};
+ 	};
+ };

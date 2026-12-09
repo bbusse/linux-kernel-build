@@ -1,0 +1,47 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Björn Busse <bj.rn@baerlin.eu>
+Date: Tue, 8 Dec 2026 02:40:00 +0100
+Subject: dt-bindings: usb: eswin,eic7700-usb: Add the PHY reference and MPLL offsets
+
+The glue has to set the USB PHY reference clock and MPLL before it takes
+the PHY out of reset itself, so hsp-sp-csr carries their offsets too and
+the usb_phy reset becomes optional. The example uses the AXI low power
+offset of the vendor and RockOS trees, 0x808
+---
+--- a/Documentation/devicetree/bindings/usb/eswin,eic7700-usb.yaml
++++ b/Documentation/devicetree/bindings/usb/eswin,eic7700-usb.yaml
+@@ -41,9 +41,11 @@
+       - const: usb_en
+ 
+   resets:
++    minItems: 2
+     maxItems: 3
+ 
+   reset-names:
++    minItems: 2
+     items:
+       - const: vaux
+       - const: usb_rst
+@@ -60,6 +62,8 @@
+           - description: phandle to HSP Register Controller hsp_sp_csr node.
+           - description: USB bus register offset.
+           - description: AXI low power register offset.
++          - description: USB PHY reference clock register offset.
++          - description: USB MPLL register offset.
+ 
+ required:
+   - compatible
+@@ -86,10 +90,10 @@
+         interrupt-parent = <&plic>;
+         interrupts = <85>;
+         interrupt-names = "peripheral";
+-        resets = <&reset 84>, <&hspcrg 2>, <&hspcrg 4>;
+-        reset-names = "vaux", "usb_rst", "usb_phy";
++        resets = <&reset 84>, <&hspcrg 2>;
++        reset-names = "vaux", "usb_rst";
+         dr_mode = "peripheral";
+         maximum-speed = "high-speed";
+         phy_type = "utmi";
+-        eswin,hsp-sp-csr = <&hsp_sp_csr 0x800 0x818>;
++        eswin,hsp-sp-csr = <&hsp_sp_csr 0x800 0x808 0x83c 0x840>;
+     };

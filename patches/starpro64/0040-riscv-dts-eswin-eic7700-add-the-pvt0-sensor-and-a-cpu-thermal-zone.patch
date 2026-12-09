@@ -1,0 +1,79 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Björn Busse <bj.rn@baerlin.eu>
+Date: Tue, 8 Dec 2026 15:00:00 +0100
+Subject: riscv: dts: eswin: eic7700: Add the PVT0 sensor and a CPU thermal zone
+
+The eic7700-pvt hwmon driver has no node to bind to, so the SoC
+temperature is not visible. Add PVT0, which monitors the main SoC power
+domain, and a thermal zone on it: The CPUs are throttled from 75 °C and
+the system shuts down at 105 °C, as in the vendor tree
+---
+--- a/arch/riscv/boot/dts/eswin/eic7700.dtsi
++++ b/arch/riscv/boot/dts/eswin/eic7700.dtsi
+@@ -10,6 +10,7 @@
+ #include <dt-bindings/reset/eswin,eic7700-hspcrg.h>
+ #include <dt-bindings/reset/eswin,eic7700-reset.h>
+ #include <dt-bindings/riscv/physical-memory.h>
++#include <dt-bindings/thermal/thermal.h>
+ #include "eic7700-opptable.dtsi"
+ 
+ / {
+@@ -245,6 +246,39 @@
+ 				<0x00000000 0x0000000d 0xffffffff 0x800000ff 0x00000078>,
+ 				<0x00000000 0x0000000e 0xffffffff 0xf80000ff 0x00000078>,
+ 				<0x00000000 0x0000000f 0xfffffffc 0x000000ff 0x00000078>;
++	};
++
++	thermal-zones {
++		cpu-thermal {
++			polling-delay-passive = <100>;
++			polling-delay = <1000>;
++			thermal-sensors = <&pvt0>;
++
++			trips {
++				cpu_alert: cpu-alert {
++					temperature = <75000>;
++					hysteresis = <1000>;
++					type = "passive";
++				};
++
++				cpu-crit {
++					temperature = <105000>;
++					hysteresis = <0>;
++					type = "critical";
++				};
++			};
++
++			cooling-maps {
++				map0 {
++					trip = <&cpu_alert>;
++					cooling-device =
++						<&cpu0 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
++						<&cpu1 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
++						<&cpu2 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
++						<&cpu3 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
++				};
++			};
++		};
+ 	};
+ 
+ 	SOC: soc {
+@@ -665,6 +699,18 @@
+ 			snps,parkmode-disable-ss-quirk;
+ 			eswin,hsp-sp-csr = <&hsp_sp_csr 0x900 0x908 0x93c 0x940>;
+ 			status = "disabled";
++		};
++
++		pvt0: sensor@50b00000 {
++			compatible = "eswin,eic7700-pvt";
++			reg = <0x0 0x50b00000 0x0 0x10000>;
++			clocks = <&clk EIC7700_CLK_GATE_LSP_PVT0_CLK>,
++				 <&clk EIC7700_CLK_GATE_LSP_PVT_PCLK>;
++			clock-names = "enable", "apb";
++			interrupts = <349>;
++			label = "pvt0";
++			resets = <&reset EIC7700_RESET_PVT0>;
++			#thermal-sensor-cells = <0>;
+ 		};
+ 	};
+ };

@@ -1,0 +1,29 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Björn Busse <bj.rn@baerlin.eu>
+Date: Sun, 6 Dec 2026 23:30:00 +0100
+Subject: riscv: dts: eswin: starpro64: Add the USB hub reset
+
+usb1 feeds a Genesys GL850G hub whose reset GPIO43 drives through a
+level shifter. The vendor kernel drives it high to run the hub, so it is
+an active low reset for onboard_usb_dev. Its pinctrl sits on the
+controller: The hub's USB device shares the hub node and fails to probe
+when it claims the pin a second time
+---
+--- a/arch/riscv/boot/dts/eswin/eic7700-pine64-starpro64.dts
++++ b/arch/riscv/boot/dts/eswin/eic7700-pine64-starpro64.dts
+@@ -128,5 +128,15 @@
+ };
+ 
+ &usb1 {
++	#address-cells = <1>;
++	#size-cells = <0>;
++	pinctrl-names = "default";
++	pinctrl-0 = <&gpio43_pins>;
+ 	status = "okay";
++
++	hub@1 {
++		compatible = "usb5e3,608";
++		reg = <1>;
++		reset-gpios = <&gpioB 11 GPIO_ACTIVE_LOW>;
++	};
+ };

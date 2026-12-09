@@ -1,0 +1,71 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Björn Busse <bj.rn@baerlin.eu>
+Date: Tue, 8 Dec 2026 16:00:00 +0100
+Subject: riscv: dts: eswin: starpro64: Switch VDD_CPU and add the 1.5 and 1.6 GHz OPPs
+
+The MP8771 for VDD_CPU is set to 0.8 V by its feedback divider. GPIO95,
+the pad named DDR_REFCLK_SEL, switches a FET that puts 56k in parallel
+with the lower resistor, which raises VDD_CPU to about 0.9 V. Describe
+that as a GPIO regulator, make it the CPU supply and add the 1.5 and
+1.6 GHz operating points at 900 mV, as RockOS has them
+---
+--- a/arch/riscv/boot/dts/eswin/eic7700-pine64-starpro64.dts
++++ b/arch/riscv/boot/dts/eswin/eic7700-pine64-starpro64.dts
+@@ -57,6 +57,20 @@
+ 		regulator-max-microvolt = <1800000>;
+ 	};
+ 
++	vdd_cpu: regulator-vdd-cpu {
++		compatible = "regulator-gpio";
++		regulator-name = "vdd_cpu";
++		regulator-min-microvolt = <800000>;
++		regulator-max-microvolt = <900000>;
++		regulator-always-on;
++		regulator-boot-on;
++		pinctrl-names = "default";
++		pinctrl-0 = <&gpio95_pins>;
++		gpios = <&gpioC 31 GPIO_ACTIVE_HIGH>;
++		gpios-states = <0>;
++		states = <800000 0>, <900000 1>;
++	};
++
+ 	xtal24m: oscillator {
+ 		compatible = "fixed-clock";
+ 		clock-frequency = <24000000>;
+@@ -69,6 +83,36 @@
+ 	status = "okay";
+ };
+ 
++&cpu0 {
++	cpu-supply = <&vdd_cpu>;
++};
++
++&cpu1 {
++	cpu-supply = <&vdd_cpu>;
++};
++
++&cpu2 {
++	cpu-supply = <&vdd_cpu>;
++};
++
++&cpu3 {
++	cpu-supply = <&vdd_cpu>;
++};
++
++&cpu_opp_table {
++	opp-1500000000 {
++		opp-hz = /bits/ 64 <1500000000>;
++		opp-microvolt = <900000>;
++		clock-latency-ns = <70000>;
++	};
++
++	opp-1600000000 {
++		opp-hz = /bits/ 64 <1600000000>;
++		opp-microvolt = <900000>;
++		clock-latency-ns = <70000>;
++	};
++};
++
+ &gmac0 {
+ 	pinctrl-names = "default";
+ 	pinctrl-0 = <&gpio94_pins>;

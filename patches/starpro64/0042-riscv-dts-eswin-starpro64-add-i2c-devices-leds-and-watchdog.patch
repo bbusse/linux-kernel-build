@@ -1,0 +1,86 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Björn Busse <bj.rn@baerlin.eu>
+Date: Tue, 8 Dec 2026 15:30:00 +0100
+Subject: riscv: dts: eswin: starpro64: Add I2C devices, LEDs and watchdog
+
+I2C0 carries the ES8388 codec at 0x10, the always on I2C10 the PCF8563
+RTC. The MPQ8785 NPU regulator on I2C1 answers at 0x0f, not at 0x20 as
+the schematic table says or at 0x10 as the vendor tree has it. The
+INA226 monitors and the temperature sensor in the schematic table are
+not on the board: The I2C11 pins go to the pin header. The power LED is
+on GPIO62 and the status LED on GPIO27
+---
+--- a/arch/riscv/boot/dts/eswin/eic7700-pine64-starpro64.dts
++++ b/arch/riscv/boot/dts/eswin/eic7700-pine64-starpro64.dts
+@@ -3,6 +3,7 @@
+ /dts-v1/;
+ 
+ #include <dt-bindings/gpio/gpio.h>
++#include <dt-bindings/leds/common.h>
+ #include "eic7700.dtsi"
+ #include "eic7700-pinctrl.dtsi"
+ 
+@@ -22,6 +23,26 @@
+ 		stdout-path = "serial0:115200n8";
+ 	};
+ 
++	leds {
++		compatible = "gpio-leds";
++		pinctrl-names = "default";
++		pinctrl-0 = <&gpio27_pins>, <&gpio62_pins>;
++
++		led-power {
++			color = <LED_COLOR_ID_WHITE>;
++			function = LED_FUNCTION_POWER;
++			gpios = <&gpioB 30 GPIO_ACTIVE_HIGH>;
++			linux,default-trigger = "default-on";
++		};
++
++		led-status {
++			color = <LED_COLOR_ID_RED>;
++			function = LED_FUNCTION_STATUS;
++			gpios = <&gpioA 27 GPIO_ACTIVE_HIGH>;
++			linux,default-trigger = "heartbeat";
++		};
++	};
++
+ 	memory@80000000 {
+ 		device_type = "memory";
+ 		reg = <0x0 0x80000000 0x8 0x00000000>;
+@@ -86,6 +107,28 @@
+ 	};
+ };
+ 
++&i2c0 {
++	status = "okay";
++};
++
++&i2c1 {
++	status = "okay";
++
++	pmic@f {
++		compatible = "mps,mpq8785";
++		reg = <0xf>;
++	};
++};
++
++&i2c10 {
++	status = "okay";
++
++	rtc@51 {
++		compatible = "nxp,pcf8563";
++		reg = <0x51>;
++	};
++};
++
+ &pcie {
+ 	status = "okay";
+ };
+@@ -140,3 +183,7 @@
+ 		reset-gpios = <&gpioB 11 GPIO_ACTIVE_LOW>;
+ 	};
+ };
++
++&wdt0 {
++	status = "okay";
++};
