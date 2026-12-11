@@ -1,0 +1,105 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Björn Busse <bj.rn@baerlin.eu>
+Date: Thu, 10 Dec 2026 13:00:00 +0100
+Subject: RISC-V: KVM: Skip senvcfg and henvcfg on the SiFive P550
+
+The P550 cores implement the hypervisor extension draft 0.6 on the
+privileged spec 1.11, without senvcfg and henvcfg. On the ESWIN EIC7700X
+reading either CSR raises an illegal instruction exception, and the
+firmware does not emulate them. KVM swaps senvcfg on every guest entry
+and exit with interrupts disabled, so starting a guest hangs the host.
+
+Add a static key, set for the P550 marchid, that skips the senvcfg swap
+and the henvcfg writes on vCPU load. The guest features controlled by
+envcfg depend on extensions the P550 does not have.
+
+This follows the approach agreed on in the kvm-riscv thread "riscv/kvm:
+Only context-switch senvcfg where it exists".
+---
+--- a/arch/riscv/include/asm/kvm_host.h
++++ b/arch/riscv/include/asm/kvm_host.h
+@@ -331,5 +331,6 @@ void kvm_riscv_vcpu_record_steal_time(struct kvm_vcpu *vcpu);
+ 
+ /* Flags representing implementation specific details */
+ DECLARE_STATIC_KEY_FALSE(kvm_riscv_vsstage_tlb_no_gpa);
++DECLARE_STATIC_KEY_FALSE(kvm_riscv_no_xenvcfg);
+ 
+ #endif /* __RISCV_KVM_HOST_H__ */
+--- a/arch/riscv/kvm/main.c
++++ b/arch/riscv/kvm/main.c
+@@ -20,6 +20,7 @@
+ static DEFINE_PER_CPU(bool, kvm_riscv_virtualization_enabled);
+ 
+ DEFINE_STATIC_KEY_FALSE(kvm_riscv_vsstage_tlb_no_gpa);
++DEFINE_STATIC_KEY_FALSE(kvm_riscv_no_xenvcfg);
+ 
+ static void kvm_riscv_setup_vendor_features(void)
+ {
+@@ -29,6 +30,13 @@ static void kvm_riscv_setup_vendor_features(void)
+ 		static_branch_enable(&kvm_riscv_vsstage_tlb_no_gpa);
+ 		kvm_info("VS-stage TLB does not cache guest physical address and VMID\n");
+ 	}
++
++	/* SiFive P550: hypervisor extension v0.6 on privileged spec 1.11 */
++	if (riscv_cached_mvendorid(0) == SIFIVE_VENDOR_ID &&
++	    riscv_cached_marchid(0) == 0x8000000000000008UL) {
++		static_branch_enable(&kvm_riscv_no_xenvcfg);
++		kvm_info("henvcfg and senvcfg CSRs not implemented\n");
++	}
+ }
+ 
+ long kvm_arch_dev_ioctl(struct file *filp,
+--- a/arch/riscv/kvm/vcpu.c
++++ b/arch/riscv/kvm/vcpu.c
+@@ -772,7 +772,8 @@ static __always_inline void kvm_riscv_vcpu_swap_in_guest_state(struct kvm_vcpu *
+ 	struct kvm_vcpu_csr *csr = &vcpu->arch.guest_csr;
+ 
+ 	vcpu->arch.host_scounteren = csr_swap(CSR_SCOUNTEREN, csr->scounteren);
+-	vcpu->arch.host_senvcfg = csr_swap(CSR_SENVCFG, csr->senvcfg);
++	if (!static_branch_unlikely(&kvm_riscv_no_xenvcfg))
++		vcpu->arch.host_senvcfg = csr_swap(CSR_SENVCFG, csr->senvcfg);
+ 	if (riscv_has_extension_unlikely(RISCV_ISA_EXT_SMSTATEEN))
+ 		vcpu->arch.host_sstateen0 = csr_swap(CSR_SSTATEEN0, smcsr->sstateen0);
+ 	if (riscv_has_extension_unlikely(RISCV_ISA_EXT_ZICFISS))
+@@ -786,7 +787,8 @@ static __always_inline void kvm_riscv_vcpu_swap_in_host_state(struct kvm_vcpu *v
+ 	struct kvm_vcpu_csr *csr = &vcpu->arch.guest_csr;
+ 
+ 	csr->scounteren = csr_swap(CSR_SCOUNTEREN, vcpu->arch.host_scounteren);
+-	csr->senvcfg = csr_swap(CSR_SENVCFG, vcpu->arch.host_senvcfg);
++	if (!static_branch_unlikely(&kvm_riscv_no_xenvcfg))
++		csr->senvcfg = csr_swap(CSR_SENVCFG, vcpu->arch.host_senvcfg);
+ 	if (riscv_has_extension_unlikely(RISCV_ISA_EXT_SMSTATEEN))
+ 		smcsr->sstateen0 = csr_swap(CSR_SSTATEEN0, vcpu->arch.host_sstateen0);
+ 	if (riscv_has_extension_unlikely(RISCV_ISA_EXT_ZICFISS))
+--- a/arch/riscv/kvm/vcpu_config.c
++++ b/arch/riscv/kvm/vcpu_config.c
+@@ -82,9 +82,11 @@ void kvm_riscv_vcpu_config_load(struct kvm_vcpu *vcpu)
+ 		nsh = nacl_shmem();
+ 		nacl_csr_write(nsh, CSR_HEDELEG, cfg->hedeleg);
+ 		nacl_csr_write(nsh, CSR_HIDELEG, cfg->hideleg);
+-		nacl_csr_write(nsh, CSR_HENVCFG, cfg->henvcfg);
+-		if (IS_ENABLED(CONFIG_32BIT))
+-			nacl_csr_write(nsh, CSR_HENVCFGH, cfg->henvcfg >> 32);
++		if (!static_branch_unlikely(&kvm_riscv_no_xenvcfg)) {
++			nacl_csr_write(nsh, CSR_HENVCFG, cfg->henvcfg);
++			if (IS_ENABLED(CONFIG_32BIT))
++				nacl_csr_write(nsh, CSR_HENVCFGH, cfg->henvcfg >> 32);
++		}
+ 		if (riscv_has_extension_unlikely(RISCV_ISA_EXT_SMSTATEEN)) {
+ 			nacl_csr_write(nsh, CSR_HSTATEEN0, cfg->hstateen0);
+ 			if (IS_ENABLED(CONFIG_32BIT))
+@@ -93,9 +95,11 @@ void kvm_riscv_vcpu_config_load(struct kvm_vcpu *vcpu)
+ 	} else {
+ 		csr_write(CSR_HEDELEG, cfg->hedeleg);
+ 		csr_write(CSR_HIDELEG, cfg->hideleg);
+-		csr_write(CSR_HENVCFG, cfg->henvcfg);
+-		if (IS_ENABLED(CONFIG_32BIT))
+-			csr_write(CSR_HENVCFGH, cfg->henvcfg >> 32);
++		if (!static_branch_unlikely(&kvm_riscv_no_xenvcfg)) {
++			csr_write(CSR_HENVCFG, cfg->henvcfg);
++			if (IS_ENABLED(CONFIG_32BIT))
++				csr_write(CSR_HENVCFGH, cfg->henvcfg >> 32);
++		}
+ 		if (riscv_has_extension_unlikely(RISCV_ISA_EXT_SMSTATEEN)) {
+ 			csr_write(CSR_HSTATEEN0, cfg->hstateen0);
+ 			if (IS_ENABLED(CONFIG_32BIT))
