@@ -1,0 +1,54 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Björn Busse <bj.rn@baerlin.eu>
+Date: Sat, 12 Dec 2026 17:00:00 +0100
+Subject: riscv: dts: eswin: Add the boot SPI controller and the StarPro64 flash
+
+The boot SPI controller at 0x51800000 with its memory mapped flash
+window at 0x5c000000, and on the StarPro64 the GD25LQ128 behind it,
+chip select on GPIO port D 0 and write protect on D 4 as in the RockOS
+StarPro64 dts. Linux then reaches the bootloader flash as an MTD device
+---
+--- a/arch/riscv/boot/dts/eswin/eic7700.dtsi
++++ b/arch/riscv/boot/dts/eswin/eic7700.dtsi
+@@ -467,6 +467,20 @@
+ 			status = "disabled";
+ 		};
+ 
++		bootspi: spi@51800000 {
++			compatible = "eswin,bootspi";
++			reg = <0x0 0x51800000 0x0 0x8000>,
++			      <0x0 0x5c000000 0x0 0x8000>;
++			clocks = <&clk EIC7700_CLK_GATE_BOOTSPI_CFG>,
++				 <&clk EIC7700_CLK_GATE_BOOTSPI>;
++			clock-names = "cfg_clk", "clk";
++			resets = <&reset EIC7700_RESET_BOOTSPI>;
++			reset-names = "rst";
++			#address-cells = <1>;
++			#size-cells = <0>;
++			status = "disabled";
++		};
++
+ 		gmac0: ethernet@50400000 {
+ 			compatible = "eswin,eic7700-qos-eth", "snps,dwmac-5.20";
+ 			reg = <0x0 0x50400000 0x0 0x10000>;
+--- a/arch/riscv/boot/dts/eswin/eic7700-pine64-starpro64.dts
++++ b/arch/riscv/boot/dts/eswin/eic7700-pine64-starpro64.dts
+@@ -104,6 +104,18 @@
+ 	};
+ };
+ 
++&bootspi {
++	cs-gpios = <&gpioD 0 GPIO_ACTIVE_LOW>;
++	wp-gpios = <&gpioD 4 GPIO_ACTIVE_LOW>;
++	status = "okay";
++
++	flash@0 {
++		compatible = "jedec,spi-nor";
++		reg = <0>;
++		spi-max-frequency = <4800000>;
++	};
++};
++
+ &clk {
+ 	status = "okay";
+ };

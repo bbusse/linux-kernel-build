@@ -1,0 +1,62 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Björn Busse <bj.rn@baerlin.eu>
+Date: Mon, 14 Dec 2026 00:45:00 +0100
+Subject: clk: eswin: Stop halving the PLL output with postdiv1
+
+The EIC7700 PLLs drive FOUT1 at VCO / 4 / (postdiv1_a + 1), postdiv1_a
+being bits 10:8 of PLL_CFG_2, 0 after reset (TRM part 1, 3.2.3.3 and the
+register table at 0x51828000). clk_pll_set_rate writes 1 there, which
+halves FOUT1, and clk_pll_recalc_rate ignores the field. On a StarPro64
+the cores run at 800 MHz after cpufreq sets the 1.6 GHz OPP and at
+700 MHz at 1.4 GHz, while the clock reports 1.6 and 1.4 GHz.
+
+The write came in with v13 of the driver series, "Set postdiv1 and
+postdiv2 in clk_pll_set_rate function"; v10 to v12 left CFG_2 alone,
+and ESWIN's vendor driver writes 0 to bits 3:1 and never touches 10:8.
+
+Write 0 to postdiv1_a and divide by postdiv1_a + 1 in recalc_rate.
+
+Fixes: cd44f127c1d4 ("clk: eswin: Add eic7700 clock driver")
+---
+--- a/drivers/clk/eswin/clk.c
++++ b/drivers/clk/eswin/clk.c
+@@ -112,8 +112,9 @@ static int clk_pll_set_rate(struct clk_hw *hw, unsigned long rate,
+ 	writel_relaxed(val, clk->ctrl_reg1);
+ 
+ 	val = readl_relaxed(clk->ctrl_reg2);
++	/* FOUT1 = VCO / 4 / (postdiv1 + 1), the rate is set with postdiv1 0 */
+ 	val &= ~(PLL_POSTDIV1_MASK | PLL_POSTDIV2_MASK);
+-	val |= FIELD_PREP(PLL_POSTDIV1_MASK, 1);
++	val |= FIELD_PREP(PLL_POSTDIV1_MASK, 0);
+ 	val |= FIELD_PREP(PLL_POSTDIV2_MASK, 1);
+ 	writel_relaxed(val, clk->ctrl_reg2);
+ 
+@@ -137,7 +138,7 @@ static unsigned long clk_pll_recalc_rate(struct clk_hw *hw,
+ {
+ 	struct eswin_clk_pll *clk = to_pll_clk(hw);
+ 	u64 fbdiv_val, frac_val, tmp;
+-	u32 rem, val;
++	u32 rem, val, postdiv1_val;
+ 
+ 	val = readl_relaxed(clk->ctrl_reg0);
+ 	val &= PLL_FBDIV_MASK;
+@@ -147,7 +148,9 @@ static unsigned long clk_pll_recalc_rate(struct clk_hw *hw,
+ 	val &= PLL_FRAC_MASK;
+ 	frac_val = (val >> clk->frac_shift);
+ 
+-	/* rate = 24000000 * (fbdiv + frac / (2 ^ 24)) / 4 */
++	postdiv1_val = FIELD_GET(PLL_POSTDIV1_MASK, readl_relaxed(clk->ctrl_reg2));
++
++	/* rate = 24000000 * (fbdiv + frac / (2 ^ 24)) / 4 / (postdiv1 + 1) */
+ 	tmp = parent_rate * frac_val;
+ 	rem = do_div(tmp, BIT(24));
+ 	if (rem)
+@@ -155,7 +158,7 @@ static unsigned long clk_pll_recalc_rate(struct clk_hw *hw,
+ 	else
+ 		tmp = parent_rate * fbdiv_val + tmp;
+ 
+-	do_div(tmp, 4);
++	do_div(tmp, 4 * (postdiv1_val + 1));
+ 
+ 	return tmp;
+ }
