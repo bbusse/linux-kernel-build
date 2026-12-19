@@ -1,0 +1,19 @@
+Keep the boot loader UART clock select on the S5L8930 (24 MHz) instead of clearing it
+
+diff --git a/drivers/tty/serial/samsung_tty.c b/drivers/tty/serial/samsung_tty.c
+index 6e20a5dda..3524a6b88 100644
+--- a/drivers/tty/serial/samsung_tty.c
++++ b/drivers/tty/serial/samsung_tty.c
+@@ -2563,7 +2563,11 @@ static const struct s3c24xx_serial_drv_data s5l_serial_drv_data = {
+ 		.tx_fifoshift	= S3C2410_UFSTAT_TXSHIFT,
+ 		.def_clk_sel	= S3C2410_UCON_CLKSEL0,
+ 		.num_clks	= 1,
+-		.clksel_mask	= 0,
++		/*
++		 * Keep the boot loader's clock select: On the S5L8930 it picks
++		 * the 24 MHz clock, clearing it falls back to an unknown PCLK
++		 */
++		.clksel_mask	= S3C2410_UCON_CLKMASK,
+ 		.clksel_shift	= 0,
+ 		.ucon_mask	= APPLE_S5L_UCON_MASK,
+ 	},

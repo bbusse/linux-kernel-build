@@ -1,0 +1,132 @@
+pinctrl-apple-gpio: Support the S5L8930 (A4), same pin registers, other IRQ registers
+
+diff --git a/drivers/pinctrl/Kconfig b/drivers/pinctrl/Kconfig
+index ddd116684..e04574671 100644
+--- a/drivers/pinctrl/Kconfig
++++ b/drivers/pinctrl/Kconfig
+@@ -65,7 +65,7 @@ config PINCTRL_AMDISP
+ 
+ config PINCTRL_APPLE_GPIO
+ 	tristate "Apple SoC GPIO pin controller driver"
+-	depends on ARCH_APPLE
++	depends on ARCH_APPLE || ARCH_S5L8930
+ 	select PINMUX
+ 	select GPIOLIB
+ 	select GPIOLIB_IRQCHIP
+diff --git a/drivers/pinctrl/pinctrl-apple-gpio.c b/drivers/pinctrl/pinctrl-apple-gpio.c
+index a09daa72b..5b0d27b9e 100644
+--- a/drivers/pinctrl/pinctrl-apple-gpio.c
++++ b/drivers/pinctrl/pinctrl-apple-gpio.c
+@@ -39,6 +39,7 @@ struct apple_gpio_pinctrl {
+ 
+ 	struct pinctrl_desc pinctrl_desc;
+ 	struct gpio_chip gpio_chip;
++	bool s5l8930;
+ 	u8 irqgrps[];
+ };
+ 
+@@ -66,6 +67,22 @@ struct apple_gpio_pinctrl {
+ #define REG_GPIOx_DRIVE_STRENGTH1 GENMASK(23, 22)
+ #define REG_IRQ(g, x)        (0x800 + 0x40 * (g) + 4 * ((x) >> 5))
+ 
++/*
++ * The S5L8930 (A4) has the same pin registers but no IRQ groups: One
++ * interrupt line, write 1 to mask or unmask, write 1 to clear the status.
++ * Its plain input mode is 0, as the boot loader sets it
++ */
++#define S5L_IRQ_MASK(x)      (0x800 + 4 * ((x) >> 5))
++#define S5L_IRQ_UNMASK(x)    (0x840 + 4 * ((x) >> 5))
++#define S5L_IRQ_STATUS(x)    (0x880 + 4 * ((x) >> 5))
++#define S5L_GPIOx_IN         0
++
++static unsigned int apple_gpio_irq_status(struct apple_gpio_pinctrl *pctl,
++					  unsigned int grp, unsigned int pin)
++{
++	return pctl->s5l8930 ? S5L_IRQ_STATUS(pin) : REG_IRQ(grp, pin);
++}
++
+ static const struct regmap_config regmap_config = {
+ 	.reg_bits = 32,
+ 	.val_bits = 32,
+@@ -229,11 +246,12 @@ static int apple_gpio_set(struct gpio_chip *chip, unsigned int offset, int value
+ static int apple_gpio_direction_input(struct gpio_chip *chip, unsigned int offset)
+ {
+ 	struct apple_gpio_pinctrl *pctl = gpiochip_get_data(chip);
++	unsigned int mode = pctl->s5l8930 ? S5L_GPIOx_IN : REG_GPIOx_IN_IRQ_OFF;
+ 
+ 	apple_gpio_set_reg(pctl, offset,
+ 			   REG_GPIOx_PERIPH | REG_GPIOx_MODE | REG_GPIOx_DATA |
+ 				   REG_GPIOx_INPUT_ENABLE,
+-			   FIELD_PREP(REG_GPIOx_MODE, REG_GPIOx_IN_IRQ_OFF) |
++			   FIELD_PREP(REG_GPIOx_MODE, mode) |
+ 				   REG_GPIOx_INPUT_ENABLE);
+ 	return 0;
+ }
+@@ -257,7 +275,8 @@ static void apple_gpio_irq_ack(struct irq_data *data)
+ 	struct apple_gpio_pinctrl *pctl = gpiochip_get_data(irq_data_get_irq_chip_data(data));
+ 	unsigned int irqgrp = FIELD_GET(REG_GPIOx_GRP, apple_gpio_get_reg(pctl, data->hwirq));
+ 
+-	writel(BIT(data->hwirq % 32), pctl->base + REG_IRQ(irqgrp, data->hwirq));
++	writel(BIT(data->hwirq % 32),
++	       pctl->base + apple_gpio_irq_status(pctl, irqgrp, data->hwirq));
+ }
+ 
+ static unsigned int apple_gpio_irq_type(unsigned int type)
+@@ -283,8 +302,12 @@ static void apple_gpio_irq_mask(struct irq_data *data)
+ 	struct gpio_chip *gc = irq_data_get_irq_chip_data(data);
+ 	struct apple_gpio_pinctrl *pctl = gpiochip_get_data(gc);
+ 
+-	apple_gpio_set_reg(pctl, data->hwirq, REG_GPIOx_MODE,
+-			   FIELD_PREP(REG_GPIOx_MODE, REG_GPIOx_IN_IRQ_OFF));
++	if (pctl->s5l8930)
++		writel(BIT(data->hwirq % 32),
++		       pctl->base + S5L_IRQ_MASK(data->hwirq));
++	else
++		apple_gpio_set_reg(pctl, data->hwirq, REG_GPIOx_MODE,
++				   FIELD_PREP(REG_GPIOx_MODE, REG_GPIOx_IN_IRQ_OFF));
+ 	gpiochip_disable_irq(gc, data->hwirq);
+ }
+ 
+@@ -297,6 +320,9 @@ static void apple_gpio_irq_unmask(struct irq_data *data)
+ 	gpiochip_enable_irq(gc, data->hwirq);
+ 	apple_gpio_set_reg(pctl, data->hwirq, REG_GPIOx_MODE,
+ 			   FIELD_PREP(REG_GPIOx_MODE, irqtype));
++	if (pctl->s5l8930)
++		writel(BIT(data->hwirq % 32),
++		       pctl->base + S5L_IRQ_UNMASK(data->hwirq));
+ }
+ 
+ static unsigned int apple_gpio_irq_startup(struct irq_data *data)
+@@ -345,9 +371,13 @@ static void apple_gpio_irq_handler(struct irq_desc *desc)
+ 
+ 	chained_irq_enter(chip, desc);
+ 	for (pinh = 0; pinh < gc->ngpio; pinh += 32) {
+-		pending = readl_relaxed(pctl->base + REG_IRQ(*grpp, pinh));
++		unsigned int status = apple_gpio_irq_status(pctl, *grpp, pinh);
++
++		pending = readl_relaxed(pctl->base + status);
++		/* Clear a pin nobody handles, or it fires forever */
+ 		for_each_set_bit(pinl, &pending, 32)
+-			generic_handle_domain_irq(gc->irq.domain, pinh + pinl);
++			if (generic_handle_domain_irq(gc->irq.domain, pinh + pinl))
++				writel(BIT(pinl), pctl->base + status);
+ 	}
+ 	chained_irq_exit(chip, desc);
+ }
+@@ -448,6 +478,8 @@ static int apple_gpio_pinctrl_probe(struct platform_device *pdev)
+ 	if (!pctl)
+ 		return -ENOMEM;
+ 	pctl->dev = &pdev->dev;
++	pctl->s5l8930 = of_device_is_compatible(pdev->dev.of_node,
++						"apple,s5l8930-pinctrl");
+ 	pctl->gpio_chip.irq.num_parents = nirqs;
+ 	dev_set_drvdata(&pdev->dev, pctl);
+ 
+@@ -516,6 +548,7 @@ static int apple_gpio_pinctrl_probe(struct platform_device *pdev)
+ 
+ static const struct of_device_id apple_gpio_pinctrl_of_match[] = {
+ 	{ .compatible = "apple,pinctrl", },
++	{ .compatible = "apple,s5l8930-pinctrl", },
+ 	{ }
+ };
+ MODULE_DEVICE_TABLE(of, apple_gpio_pinctrl_of_match);

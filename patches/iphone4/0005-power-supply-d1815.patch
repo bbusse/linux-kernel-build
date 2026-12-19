@@ -1,0 +1,160 @@
+Add the Dialog D1815 PMU driver: USB presence, battery voltage, power off
+
+diff --git a/drivers/power/supply/Kconfig b/drivers/power/supply/Kconfig
+index 79ddb006e..4f610d7fd 100644
+--- a/drivers/power/supply/Kconfig
++++ b/drivers/power/supply/Kconfig
+@@ -533,6 +533,13 @@ config CHARGER_LP8788
+ 	help
+ 	  Say Y to enable support for the LP8788 linear charger.
+ 
++config D1815_POWER
++	tristate "Dialog D1815 PMU power supply and power off"
++	depends on I2C
++	help
++	  USB power presence, battery voltage and power off for the
++	  Dialog D1815 PMU of the iPhone 4.
++
+ config CHARGER_GPIO
+ 	tristate "GPIO charger"
+ 	depends on GPIOLIB || COMPILE_TEST
+diff --git a/drivers/power/supply/Makefile b/drivers/power/supply/Makefile
+index f943c9150..b453b4401 100644
+--- a/drivers/power/supply/Makefile
++++ b/drivers/power/supply/Makefile
+@@ -74,6 +74,7 @@ obj-$(CONFIG_CHARGER_TWL6030)	+= twl6030_charger.o
+ obj-$(CONFIG_CHARGER_LP8727)	+= lp8727_charger.o
+ obj-$(CONFIG_CHARGER_LP8788)	+= lp8788-charger.o
+ obj-$(CONFIG_CHARGER_GPIO)	+= gpio-charger.o
++obj-$(CONFIG_D1815_POWER)	+= d1815_power.o
+ obj-$(CONFIG_CHARGER_MANAGER)	+= charger-manager.o
+ obj-$(CONFIG_CHARGER_LT3651)	+= lt3651-charger.o
+ obj-$(CONFIG_CHARGER_LTC4162L)	+= ltc4162-l-charger.o
+diff --git a/drivers/power/supply/d1815_power.c b/drivers/power/supply/d1815_power.c
+new file mode 100644
+index 000000000..8437e4393
+--- /dev/null
++++ b/drivers/power/supply/d1815_power.c
+@@ -0,0 +1,122 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/*
++ * Dialog D1815 PMU of the iPhone 4: USB and dock power presence, battery
++ * voltage and power off
++ */
++
++#include <linux/delay.h>
++#include <linux/i2c.h>
++#include <linux/module.h>
++#include <linux/of.h>
++#include <linux/power_supply.h>
++#include <linux/reboot.h>
++
++#define D1815_SUPPLY		0x07
++#define D1815_SUPPLY_USB	BIT(3)
++#define D1815_SUPPLY_DOCK	BIT(4)	/* FireWire power pins of the dock */
++#define D1815_OFF_MASK		0x0c
++#define D1815_SHUTDOWN		0x12
++#define D1815_VBAT		0x8d	/* Two bytes, little endian, in mV */
++
++/* What iBoot writes before power off, likely the interrupt masks */
++static const u8 d1815_off_mask[] = { 0xc0, 0xff, 0xbf, 0xff, 0xae, 0xff };
++
++static int d1815_get_property(struct power_supply *psy,
++			      enum power_supply_property psp,
++			      union power_supply_propval *val)
++{
++	struct i2c_client *client = power_supply_get_drvdata(psy);
++	u8 buf[2];
++	int ret;
++
++	switch (psp) {
++	case POWER_SUPPLY_PROP_ONLINE:
++		ret = i2c_smbus_read_byte_data(client, D1815_SUPPLY);
++		if (ret < 0)
++			return ret;
++		val->intval = !!(ret & (D1815_SUPPLY_USB | D1815_SUPPLY_DOCK));
++		return 0;
++	case POWER_SUPPLY_PROP_VOLTAGE_NOW:
++		ret = i2c_smbus_read_i2c_block_data(client, D1815_VBAT, 2, buf);
++		if (ret < 0)
++			return ret;
++		val->intval = (buf[0] | buf[1] << 8) * 1000;
++		return 0;
++	default:
++		return -EINVAL;
++	}
++}
++
++static const enum power_supply_property d1815_usb_props[] = {
++	POWER_SUPPLY_PROP_ONLINE,
++};
++
++static const enum power_supply_property d1815_battery_props[] = {
++	POWER_SUPPLY_PROP_VOLTAGE_NOW,
++};
++
++static const struct power_supply_desc d1815_usb_desc = {
++	.name = "d1815-usb",
++	.type = POWER_SUPPLY_TYPE_USB,
++	.properties = d1815_usb_props,
++	.num_properties = ARRAY_SIZE(d1815_usb_props),
++	.get_property = d1815_get_property,
++};
++
++static const struct power_supply_desc d1815_battery_desc = {
++	.name = "d1815-battery",
++	.type = POWER_SUPPLY_TYPE_BATTERY,
++	.properties = d1815_battery_props,
++	.num_properties = ARRAY_SIZE(d1815_battery_props),
++	.get_property = d1815_get_property,
++};
++
++static int d1815_power_off(struct sys_off_data *data)
++{
++	struct i2c_client *client = data->cb_data;
++
++	i2c_smbus_write_i2c_block_data(client, D1815_OFF_MASK,
++				       sizeof(d1815_off_mask), d1815_off_mask);
++	i2c_smbus_write_byte_data(client, D1815_SHUTDOWN, 1);
++	mdelay(1000);
++	return NOTIFY_DONE;
++}
++
++static int d1815_probe(struct i2c_client *client)
++{
++	struct power_supply_config cfg = {
++		.drv_data = client,
++		.fwnode = dev_fwnode(&client->dev),
++	};
++	struct power_supply *psy;
++
++	psy = devm_power_supply_register(&client->dev, &d1815_usb_desc, &cfg);
++	if (IS_ERR(psy))
++		return PTR_ERR(psy);
++
++	psy = devm_power_supply_register(&client->dev, &d1815_battery_desc, &cfg);
++	if (IS_ERR(psy))
++		return PTR_ERR(psy);
++
++	return devm_register_sys_off_handler(&client->dev, SYS_OFF_MODE_POWER_OFF,
++					     SYS_OFF_PRIO_DEFAULT,
++					     d1815_power_off, client);
++}
++
++static const struct of_device_id d1815_of_match[] = {
++	{ .compatible = "dlg,d1815" },
++	{ }
++};
++MODULE_DEVICE_TABLE(of, d1815_of_match);
++
++static struct i2c_driver d1815_driver = {
++	.driver = {
++		.name = "d1815-power",
++		.of_match_table = d1815_of_match,
++	},
++	.probe = d1815_probe,
++};
++module_i2c_driver(d1815_driver);
++
++MODULE_DESCRIPTION("Dialog D1815 PMU power supply and power off");
++MODULE_LICENSE("GPL");

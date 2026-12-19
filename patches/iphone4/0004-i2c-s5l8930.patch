@@ -1,0 +1,197 @@
+Add the S5L8930 (A4) I2C controller driver, SMBus style register transfers
+
+diff --git a/drivers/i2c/busses/Kconfig b/drivers/i2c/busses/Kconfig
+index 070d014fd..ee026d4fe 100644
+--- a/drivers/i2c/busses/Kconfig
++++ b/drivers/i2c/busses/Kconfig
+@@ -1112,6 +1112,13 @@ config I2C_RZV2M
+ 	  This driver can also be built as a module.  If so, the module
+ 	  will be called i2c-rzv2m.
+ 
++config I2C_S5L8930
++	tristate "Apple S5L8930 I2C controller"
++	depends on ARCH_S5L8930 || COMPILE_TEST
++	help
++	  I2C controller of the Apple A4 (S5L8930), as in the iPhone 4.
++	  It supports SMBus style register access only.
++
+ config I2C_S3C2410
+ 	tristate "S3C/Exynos I2C Driver"
+ 	depends on ARCH_EXYNOS || ARCH_S3C64XX || ARCH_S5PV210 || COMPILE_TEST
+diff --git a/drivers/i2c/busses/Makefile b/drivers/i2c/busses/Makefile
+index 04db855fd..079c5cc84 100644
+--- a/drivers/i2c/busses/Makefile
++++ b/drivers/i2c/busses/Makefile
+@@ -106,6 +106,7 @@ obj-$(CONFIG_I2C_RK3X)		+= i2c-rk3x.o
+ obj-$(CONFIG_I2C_RTL9300)	+= i2c-rtl9300.o
+ obj-$(CONFIG_I2C_RZV2M)		+= i2c-rzv2m.o
+ obj-$(CONFIG_I2C_S3C2410)	+= i2c-s3c2410.o
++obj-$(CONFIG_I2C_S5L8930)	+= i2c-s5l8930.o
+ obj-$(CONFIG_I2C_SH7760)	+= i2c-sh7760.o
+ obj-$(CONFIG_I2C_SH_MOBILE)	+= i2c-sh_mobile.o
+ obj-$(CONFIG_I2C_SIMTEC)	+= i2c-simtec.o
+diff --git a/drivers/i2c/busses/i2c-s5l8930.c b/drivers/i2c/busses/i2c-s5l8930.c
+new file mode 100644
+index 000000000..b542d2559
+--- /dev/null
++++ b/drivers/i2c/busses/i2c-s5l8930.c
+@@ -0,0 +1,159 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/*
++ * Apple S5L8930 (A4) I2C controller
++ *
++ * The controller runs whole register transfers: Device address, one
++ * register byte, then up to 128 data bytes read or written through a
++ * FIFO. That covers SMBus byte, word and I2C block access, not plain
++ * I2C messages. Transfers are polled
++ */
++
++#include <linux/i2c.h>
++#include <linux/io.h>
++#include <linux/iopoll.h>
++#include <linux/module.h>
++#include <linux/of.h>
++#include <linux/platform_device.h>
++#include <linux/unaligned.h>
++
++#define S5L_I2C_ADDR		0x00
++#define S5L_I2C_STATUS		0x0c
++#define S5L_I2C_REG		0x10
++#define S5L_I2C_REG_HI		0x14	/* Unknown, iBoot writes 0 */
++#define S5L_I2C_LEN		0x18
++#define S5L_I2C_FIFO		0x20
++#define S5L_I2C_CMD		0x24
++
++/* Write 1 to clear. Bit 0 toggles on every write of 1, so never write it */
++#define S5L_I2C_STATUS_DONE	BIT(4)
++#define S5L_I2C_STATUS_NAK	BIT(5)
++#define S5L_I2C_STATUS_EVENTS	(S5L_I2C_STATUS_DONE | S5L_I2C_STATUS_NAK)
++#define S5L_I2C_CMD_WRITE	BIT(0)
++#define S5L_I2C_CMD_START	BIT(2)
++
++static int s5l_i2c_run(void __iomem *base, u16 addr, u8 reg, u8 *buf,
++		       unsigned int len, bool write, bool atomic)
++{
++	unsigned int i;
++	u32 st;
++	int ret;
++
++	writel(S5L_I2C_STATUS_EVENTS, base + S5L_I2C_STATUS);
++	writel(addr, base + S5L_I2C_ADDR);
++	writel(0, base + S5L_I2C_REG_HI);
++	writel(reg, base + S5L_I2C_REG);
++	writel(len, base + S5L_I2C_LEN);
++	for (i = 0; write && i < len; i++)
++		writel(buf[i], base + S5L_I2C_FIFO);
++	writel(S5L_I2C_CMD_START | (write ? S5L_I2C_CMD_WRITE : 0),
++	       base + S5L_I2C_CMD);
++
++	if (atomic)
++		ret = readl_poll_timeout_atomic(base + S5L_I2C_STATUS, st,
++						st & S5L_I2C_STATUS_DONE, 10, 100000);
++	else
++		ret = readl_poll_timeout(base + S5L_I2C_STATUS, st,
++					 st & S5L_I2C_STATUS_DONE, 50, 100000);
++	writel(st & S5L_I2C_STATUS_EVENTS, base + S5L_I2C_STATUS);
++	if (ret)
++		return ret;
++	if (st & S5L_I2C_STATUS_NAK)
++		return -ENXIO;
++
++	for (i = 0; !write && i < len; i++)
++		buf[i] = readl(base + S5L_I2C_FIFO);
++	return 0;
++}
++
++static int s5l_i2c_smbus(struct i2c_adapter *adap, u16 addr,
++			 unsigned short flags, char rw, u8 cmd, int size,
++			 union i2c_smbus_data *data, bool atomic)
++{
++	void __iomem *base = i2c_get_adapdata(adap);
++	bool write = rw == I2C_SMBUS_WRITE;
++	u8 word[2];
++	int ret;
++
++	switch (size) {
++	case I2C_SMBUS_BYTE_DATA:
++		return s5l_i2c_run(base, addr, cmd, &data->byte, 1, write, atomic);
++	case I2C_SMBUS_I2C_BLOCK_DATA:
++		return s5l_i2c_run(base, addr, cmd, &data->block[1],
++				   data->block[0], write, atomic);
++	case I2C_SMBUS_WORD_DATA:
++		put_unaligned_le16(data->word, word);
++		ret = s5l_i2c_run(base, addr, cmd, word, 2, write, atomic);
++		data->word = get_unaligned_le16(word);
++		return ret;
++	default:
++		return -EOPNOTSUPP;
++	}
++}
++
++static int s5l_i2c_xfer(struct i2c_adapter *adap, u16 addr,
++			unsigned short flags, char rw, u8 cmd, int size,
++			union i2c_smbus_data *data)
++{
++	return s5l_i2c_smbus(adap, addr, flags, rw, cmd, size, data, false);
++}
++
++/* For I2C transfers with interrupts off, such as the PMU at power off */
++static int s5l_i2c_xfer_atomic(struct i2c_adapter *adap, u16 addr,
++			       unsigned short flags, char rw, u8 cmd, int size,
++			       union i2c_smbus_data *data)
++{
++	return s5l_i2c_smbus(adap, addr, flags, rw, cmd, size, data, true);
++}
++
++static u32 s5l_i2c_func(struct i2c_adapter *adap)
++{
++	return I2C_FUNC_SMBUS_BYTE_DATA | I2C_FUNC_SMBUS_WORD_DATA |
++	       I2C_FUNC_SMBUS_I2C_BLOCK;
++}
++
++static const struct i2c_algorithm s5l_i2c_algo = {
++	.smbus_xfer = s5l_i2c_xfer,
++	.smbus_xfer_atomic = s5l_i2c_xfer_atomic,
++	.functionality = s5l_i2c_func,
++};
++
++static int s5l_i2c_probe(struct platform_device *pdev)
++{
++	struct i2c_adapter *adap;
++	void __iomem *base;
++
++	adap = devm_kzalloc(&pdev->dev, sizeof(*adap), GFP_KERNEL);
++	if (!adap)
++		return -ENOMEM;
++
++	base = devm_platform_ioremap_resource(pdev, 0);
++	if (IS_ERR(base))
++		return PTR_ERR(base);
++
++	adap->owner = THIS_MODULE;
++	adap->algo = &s5l_i2c_algo;
++	adap->dev.parent = &pdev->dev;
++	adap->dev.of_node = pdev->dev.of_node;
++	strscpy(adap->name, dev_name(&pdev->dev), sizeof(adap->name));
++	i2c_set_adapdata(adap, base);
++
++	return devm_i2c_add_adapter(&pdev->dev, adap);
++}
++
++static const struct of_device_id s5l_i2c_of_match[] = {
++	{ .compatible = "apple,s5l8930-i2c" },
++	{ }
++};
++MODULE_DEVICE_TABLE(of, s5l_i2c_of_match);
++
++static struct platform_driver s5l_i2c_driver = {
++	.driver = {
++		.name = "s5l8930-i2c",
++		.of_match_table = s5l_i2c_of_match,
++	},
++	.probe = s5l_i2c_probe,
++};
++module_platform_driver(s5l_i2c_driver);
++
++MODULE_DESCRIPTION("Apple S5L8930 I2C controller");
++MODULE_LICENSE("GPL");

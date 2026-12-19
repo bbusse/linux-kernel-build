@@ -1,0 +1,56 @@
+Register the 24 MHz timer as sched_clock, so timestamps are not jiffies
+
+diff --git a/drivers/clocksource/s5l8930.c b/drivers/clocksource/s5l8930.c
+index b1dc0a7eb..3b90ec3c5 100644
+--- a/drivers/clocksource/s5l8930.c
++++ b/drivers/clocksource/s5l8930.c
+@@ -19,6 +19,7 @@
+ #include <linux/kernel.h>
+ #include <linux/slab.h>
+ #include <linux/interrupt.h>
++#include <linux/sched_clock.h>
+ 
+ #include "timer-of.h"
+ 
+@@ -35,7 +36,7 @@ struct s5l_clocksource {
+ 	struct clocksource clksrc;
+ };
+ 
+-u64 s5l_read_clock(struct clocksource *clk) {
++static u64 notrace s5l_read_clock(struct clocksource *clk) {
+ 	struct s5l_clocksource *s5lclk = container_of(clk, struct s5l_clocksource, clksrc);
+ 
+ 	register u32 hi = readl_relaxed(s5lclk->ticks_hi);
+@@ -75,6 +76,13 @@ static irqreturn_t s5l_timer_interrupt(int irq, void* dev_id) {
+ 	return IRQ_HANDLED;
+ }
+ 
++static struct s5l_clocksource *s5l_sched_cs;
++
++static u64 notrace s5l_sched_clock_read(void)
++{
++	return s5l_read_clock(&s5l_sched_cs->clksrc);
++}
++
+ static int __init s5l_add_clocksource(struct device_node *node, struct timer_of *tof, u32 offset) {
+ 	struct s5l_clocksource *cs;
+ 
+@@ -93,6 +101,9 @@ static int __init s5l_add_clocksource(struct device_node *node, struct timer_of
+ 	cs->clksrc.mask = CLOCKSOURCE_MASK(64);
+ 	cs->clksrc.flags = CLOCK_SOURCE_IS_CONTINUOUS;
+ 
++	s5l_sched_cs = cs;
++	sched_clock_register(s5l_sched_clock_read, 64, timer_of_rate(tof));
++
+ 	return clocksource_register_hz(&cs->clksrc, timer_of_rate(tof));
+ }
+ 
+@@ -122,8 +133,6 @@ static int __init s5l8930_init(struct device_node *node) {
+ 
+ 	s5l_timer0_disable(&tof);
+ 
+-	/* TODO should probably add a sched clock, but I want to understand more about why it's needed first */
+-
+ 	clockevents_config_and_register(&tof.clkevt, timer_of_rate(&tof),
+ 			1, 0xF0000000);
+ 

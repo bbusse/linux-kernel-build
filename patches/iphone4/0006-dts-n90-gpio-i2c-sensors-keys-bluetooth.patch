@@ -1,0 +1,174 @@
+iPhone 4 device tree: UART baud clock, GPIO, I2C, sensors, PMU, buttons, Bluetooth
+
+diff --git a/arch/arm/boot/dts/samsung/s5l8930-apple-n90.dts b/arch/arm/boot/dts/samsung/s5l8930-apple-n90.dts
+index 3a6493b9d..e1d3368e7 100644
+--- a/arch/arm/boot/dts/samsung/s5l8930-apple-n90.dts
++++ b/arch/arm/boot/dts/samsung/s5l8930-apple-n90.dts
+@@ -6,6 +6,8 @@
+  *
+  */
+ /dts-v1/;
++#include <dt-bindings/gpio/gpio.h>
++#include <dt-bindings/input/input.h>
+ #include "s5l8930.dtsi"
+ 
+ / {
+@@ -13,6 +15,47 @@ / {
+ 	compatible = "apple,n90", "samsung,s5l8930";
+ 	chassis-type = "handset";
+ 
++	aliases {
++		serial0 = &uart0;
++		serial3 = &uart3;
++	};
++
++	gpio-keys {
++		compatible = "gpio-keys";
++
++		button-home {
++			label = "Home";
++			gpios = <&pinctrl 0 GPIO_ACTIVE_LOW>;
++			linux,code = <KEY_HOMEPAGE>;
++		};
++
++		button-power {
++			label = "Hold";
++			gpios = <&pinctrl 1 GPIO_ACTIVE_LOW>;
++			linux,code = <KEY_POWER>;
++		};
++
++		button-volume-up {
++			label = "Volume Up";
++			gpios = <&pinctrl 2 GPIO_ACTIVE_LOW>;
++			linux,code = <KEY_VOLUMEUP>;
++		};
++
++		button-volume-down {
++			label = "Volume Down";
++			gpios = <&pinctrl 3 GPIO_ACTIVE_LOW>;
++			linux,code = <KEY_VOLUMEDOWN>;
++		};
++
++		/* Polarity unverified */
++		switch-ringer {
++			label = "Ringer";
++			gpios = <&pinctrl 4 GPIO_ACTIVE_LOW>;
++			linux,input-type = <EV_SW>;
++			linux,code = <SW_MUTE_DEVICE>;
++		};
++	};
++
+ 	chosen {
+ 		#address-cells = <1>;
+ 		#size-cells = <1>;
+@@ -51,3 +94,55 @@ ramoops: ramoops@ffe0000 {
+ 		};
+ 	};
+ };
++
++&pinctrl {
++	/*
++	 * iOS drives the Bluetooth UART's RTS as an active low GPIO, which
++	 * iBoot leaves high. Assert it for good, without flow control
++	 */
++	bt-rts-hog {
++		gpio-hog;
++		gpios = <64 GPIO_ACTIVE_HIGH>;
++		output-low;
++		line-name = "bt-rts";
++	};
++};
++
++&i2c0 {
++	magnetometer@d {
++		compatible = "asahi-kasei,ak8975";
++		reg = <0x0d>;
++	};
++
++	pmic@74 {
++		compatible = "dlg,d1815";
++		reg = <0x74>;
++	};
++};
++
++&i2c2 {
++	accelerometer@19 {
++		compatible = "st,lis331dlh-accel";
++		reg = <0x19>;
++	};
++
++	/* ST AP3GDL, WHO_AM_I 0xd3 like the L3G4200D */
++	gyroscope@68 {
++		compatible = "st,l3g4200d-gyro";
++		reg = <0x68>;
++	};
++};
++
++&uart3 {
++	status = "okay";
++
++	/*
++	 * Polarities from the iOS device tree flags. The chip does not
++	 * answer yet, likely missing a PMU supply or its 32 kHz clock
++	 */
++	bluetooth {
++		compatible = "brcm,bcm4329-bt";
++		reset-gpios = <&pinctrl 8 GPIO_ACTIVE_HIGH>;
++		device-wakeup-gpios = <&pinctrl 7 GPIO_ACTIVE_HIGH>;
++	};
++};
+diff --git a/arch/arm/boot/dts/samsung/s5l8930.dtsi b/arch/arm/boot/dts/samsung/s5l8930.dtsi
+index dca75a7da..714362594 100644
+--- a/arch/arm/boot/dts/samsung/s5l8930.dtsi
++++ b/arch/arm/boot/dts/samsung/s5l8930.dtsi
+@@ -34,8 +34,48 @@ uart0: serial@82500000 {
+ 			id = <0>;
+ 			interrupt-parent = <&vic0>;
+ 			interrupts = <0x16>;
+-			clocks = <&osc24M>;
+-			clock-names = "uart";
++			clocks = <&osc24M>, <&osc24M>;
++			clock-names = "uart", "clk_uart_baud0";
++		};
++
++		/* Bluetooth */
++		uart3: serial@82800000 {
++			compatible = "apple,s5l-uart";
++			reg = <0x82800000 0x1000>;
++			reg-io-width = <4>;
++			interrupt-parent = <&vic0>;
++			interrupts = <0x19>;
++			clocks = <&osc24M>, <&osc24M>;
++			clock-names = "uart", "clk_uart_baud0";
++			status = "disabled";
++		};
++
++		/* Pin n is iOS device tree port n / 8, pin n % 8 */
++		pinctrl: pinctrl@bfa00000 {
++			compatible = "apple,s5l8930-pinctrl";
++			reg = <0xbfa00000 0x1000>;
++			interrupt-parent = <&vic3>;
++			interrupts = <0x14>;
++			interrupt-controller;
++			#interrupt-cells = <2>;
++			gpio-controller;
++			#gpio-cells = <2>;
++			gpio-ranges = <&pinctrl 0 0 176>;
++			apple,npins = <176>;
++		};
++
++		i2c0: i2c@83200000 {
++			compatible = "apple,s5l8930-i2c";
++			reg = <0x83200000 0x1000>;
++			#address-cells = <1>;
++			#size-cells = <0>;
++		};
++
++		i2c2: i2c@83400000 {
++			compatible = "apple,s5l8930-i2c";
++			reg = <0x83400000 0x1000>;
++			#address-cells = <1>;
++			#size-cells = <0>;
+ 		};
+ 
+ 		vic0: interrupt-controller@BF200000 {
