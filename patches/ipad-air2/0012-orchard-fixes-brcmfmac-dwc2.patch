@@ -1,0 +1,116 @@
+iPad Air 2: two fixes from OrchardLinux for drivers this port uses,
+brcmfmac's PCIe Wi-Fi and dwc2's USB gadget
+
+Source: github.com/OrchardLinux/linux main, cherry-picked unchanged:
+  a823cf5f1ae23bfbf6273b202d6aaa448d2f90b6 wifi: brcmfmac: Cancel the
+             interface's work once it is unregistered (yvd)
+  efa1935a4d5b4c49dc793741d45ff6f6a5c26210 usb: dwc2: gadget: index
+             DTXFSTS by endpoint number (Mohammad Al Akkaoui)
+Both are newer than the a5ff1e55eb99 pin of 0006 to 0011 and need nothing
+from it. No other prerequisite on v7.3.
+Apply with git apply (several commits in one file).
+
+From a823cf5f1ae23bfbf6273b202d6aaa448d2f90b6 Mon Sep 17 00:00:00 2001
+From: yvd <3517671+yvd@users.noreply.github.com>
+Date: Sat, 26 Dec 2026 19:12:29 +0530
+Subject: [PATCH] wifi: brcmfmac: Cancel the interface's work once it is
+ unregistered
+
+brcmf_del_if() cancels multicast_work and ndoffload_work, then
+unregisters the netdev. Unregistering an interface that is up closes it,
+which calls ndo_set_rx_mode and queues multicast_work again. It then
+runs while brcmf_detach() frees what it uses:
+
+  Unable to handle kernel NULL pointer dereference at 00000124
+  Workqueue: events _brcmf_set_multicast_list [brcmfmac]
+   mutex_lock from brcmf_fil_cmd_data_set+0x24/0xac
+   brcmf_fil_cmd_data_set from _brcmf_set_multicast_list+0x168/0x268
+
+Seen on an iPhone 4S when its EHCI was unbound with Wi-Fi connected.
+Cancel both in ndo_uninit too, which comes after the close.
+
+Assisted-by: LLM
+Signed-off-by: Vamsidhar Yeddu <vamsidhar666@gmail.com>
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ .../net/wireless/broadcom/brcm80211/brcmfmac/core.c | 13 +++++++++++++
+ 1 file changed, 13 insertions(+)
+
+diff --git a/drivers/net/wireless/broadcom/brcm80211/brcmfmac/core.c b/drivers/net/wireless/broadcom/brcm80211/brcmfmac/core.c
+index a3d66234871151..0b04dadaabf5e7 100644
+--- a/drivers/net/wireless/broadcom/brcm80211/brcmfmac/core.c
++++ b/drivers/net/wireless/broadcom/brcm80211/brcmfmac/core.c
+@@ -634,7 +634,20 @@ static int brcmf_netdev_open(struct net_device *ndev)
+ 	return 0;
+ }
+ 
++/* Closing the interface as it is unregistered sets the multicast list once
++ * more. Here it is closed for good and nothing can queue the work again,
++ * while ifp and drvr are still there for it.
++ */
++static void brcmf_netdev_uninit(struct net_device *ndev)
++{
++	struct brcmf_if *ifp = netdev_priv(ndev);
++
++	cancel_work_sync(&ifp->multicast_work);
++	cancel_work_sync(&ifp->ndoffload_work);
++}
++
+ static const struct net_device_ops brcmf_netdev_ops_pri = {
++	.ndo_uninit = brcmf_netdev_uninit,
+ 	.ndo_open = brcmf_netdev_open,
+ 	.ndo_stop = brcmf_netdev_stop,
+ 	.ndo_start_xmit = brcmf_netdev_start_xmit,
+From efa1935a4d5b4c49dc793741d45ff6f6a5c26210 Mon Sep 17 00:00:00 2001
+From: Mohammad Al Akkaoui <mohammad@al-akkaoui.com>
+Date: Sat, 26 Dec 2026 09:29:15 +0200
+Subject: [PATCH] usb: dwc2: gadget: index DTXFSTS by endpoint number
+
+DTXFSTS is an IN endpoint register reporting the available space
+in the TX FIFO assigned to that endpoint. Dedicated TX FIFOs are
+allocated dynamically, so the FIFO number can differ from the
+endpoint number.
+
+Using the FIFO number can read another endpoint's status (including
+OUT-only endpoints with no IN side) and stall PIO transfers. Use the
+endpoint number in dwc2_hsotg_write_fifo() and kill_all_requests(),
+while keeping the FIFO number for dwc2_hsotg_txfifo_flush().
+
+Minas Harutyunyan of Synopsys proposed reverting the same change
+twice in 2017.
+
+Hardware-verified on Apple J420 (iPad Pro 12.9" 4th gen, A12Z/T8027,
+g_dma=false PIO mode, GHWCFG1=0x264 where EP2 and EP4 are OUT-only):
+all IN endpoints worked, a 4 MiB NCM transfer completed with matching
+SHA-256, and a full host-disk Omarchy A install finished in 62.5 s.
+
+Fixes: ad674a15249e ("usb: dwc2: gadget: use ep->fifo_index in context of FIFO registers")
+Link: https://lore.kernel.org/r/cc6e79f4-63c8-4468-9d52-e80717b59058@US01WEHTC1.internal.synopsys.com
+Link: https://lore.kernel.org/r/60947f4d-657b-457e-acd9-b39fa8bcc9ec@US01WEHTC1.internal.synopsys.com
+Assisted-by: LLM
+---
+ drivers/usb/dwc2/gadget.c | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/usb/dwc2/gadget.c b/drivers/usb/dwc2/gadget.c
+index a74e347204adac..6af613df773ea6 100644
+--- a/drivers/usb/dwc2/gadget.c
++++ b/drivers/usb/dwc2/gadget.c
+@@ -564,7 +564,7 @@ static int dwc2_hsotg_write_fifo(struct dwc2_hsotg *hsotg,
+ 		}
+ 	} else if (hsotg->dedicated_fifos && hs_ep->index != 0) {
+ 		can_write = dwc2_readl(hsotg,
+-				       DTXFSTS(hs_ep->fifo_index));
++				       DTXFSTS(hs_ep->index));
+ 
+ 		can_write &= 0xffff;
+ 		can_write *= 4;
+@@ -3370,7 +3370,7 @@ static void kill_all_requests(struct dwc2_hsotg *hsotg,
+ 
+ 	if (!hsotg->dedicated_fifos)
+ 		return;
+-	size = (dwc2_readl(hsotg, DTXFSTS(ep->fifo_index)) & 0xffff) * 4;
++	size = (dwc2_readl(hsotg, DTXFSTS(ep->index)) & 0xffff) * 4;
+ 	if (size < ep->fifo_size)
+ 		dwc2_hsotg_txfifo_flush(hsotg, ep->fifo_index);
+ }
