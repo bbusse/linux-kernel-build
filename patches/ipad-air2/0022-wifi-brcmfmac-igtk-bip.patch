@@ -1,0 +1,36 @@
+iPad Air 2 Wi-Fi: brcmfmac hands the IGTK to the firmware as BIP
+
+With MFP the host supplicant installs the IGTK, key index 4 or 5, cipher
+AES-CMAC. brcmfmac takes indexes up to 5 but sends the key with
+CRYPTO_ALGO_AES_CCM, the pairwise cipher, so the firmware cannot check
+BIP on group management frames. Broadcom's published wlioctl_defs.h
+(bcmdhd, as in Fuchsia's third_party/bcmdhd) names the firmware's value
+for BIP: CRYPTO_ALGO_BIP, 13. Send that
+
+Own work. Tested on wifi10 (2026-12-29): ponyhof, EAP-TLS, MFP required,
+the firmware answers 0 for the IGTK (index 4, algo 13) and the link holds.
+Apply with git apply.
+
+diff --git a/drivers/net/wireless/broadcom/brcm80211/brcmfmac/cfg80211.c b/drivers/net/wireless/broadcom/brcm80211/brcmfmac/cfg80211.c
+--- a/drivers/net/wireless/broadcom/brcm80211/brcmfmac/cfg80211.c
++++ b/drivers/net/wireless/broadcom/brcm80211/brcmfmac/cfg80211.c
+@@ -2899,7 +2899,7 @@
+ 		brcmf_dbg(CONN, "WLAN_CIPHER_SUITE_TKIP\n");
+ 		break;
+ 	case WLAN_CIPHER_SUITE_AES_CMAC:
+-		key->algo = CRYPTO_ALGO_AES_CCM;
++		key->algo = CRYPTO_ALGO_BIP;
+ 		val = AES_ENABLED;
+ 		brcmf_dbg(CONN, "WLAN_CIPHER_SUITE_AES_CMAC\n");
+ 		break;
+diff --git a/drivers/net/wireless/broadcom/brcm80211/include/brcmu_wifi.h b/drivers/net/wireless/broadcom/brcm80211/include/brcmu_wifi.h
+--- a/drivers/net/wireless/broadcom/brcm80211/include/brcmu_wifi.h
++++ b/drivers/net/wireless/broadcom/brcm80211/include/brcmu_wifi.h
+@@ -200,6 +200,7 @@
+ #define CRYPTO_ALGO_AES_RESERVED1	5
+ #define CRYPTO_ALGO_AES_RESERVED2	6
+ #define CRYPTO_ALGO_NALG		7
++#define CRYPTO_ALGO_BIP			13
+ 
+ /* wireless security bitvec */
+ 

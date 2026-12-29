@@ -1,0 +1,64 @@
+iPad Air 2 Wi-Fi: brcmfmac joins an AKM 5 network (WPA2/WPA3-Enterprise
+with SHA-256, as ponyhof runs it) on Apple's BCM4350 firmware
+
+Apple's firmware 7.63.81.2 lacks WPA2_AUTH_1X_SHA256 (0x1000), which
+brcmfmac sets for AKM 5. The firmware then prunes every AP for an RSN
+mismatch (PRUNE reason 8) before it sends a frame. With
+WPA2_AUTH_UNSPECIFIED (0x40) it authenticates and associates, and the RSN
+element in the association request is the host's, so the AP sees AKM 5.
+A new chip quirk, NO_1X_SHA256, set for the BCM4350, maps AKM 5 to 0x40.
+The PSK variant (AKM 6, 0x8000) is likely the same gap, not tested
+
+Own work, found with brcmwl's raw join and the firmware's join events.
+Tested on wifi8 and wifi9 (2026-12-28): ponyhof, EAP-TLS, MFP required,
+AUTH, ASSOC and JOIN with status 0.
+Needs 0010 (the BCM4350's firmware).
+Apply with git apply.
+
+diff --git a/drivers/net/wireless/broadcom/brcm80211/brcmfmac/cfg80211.c b/drivers/net/wireless/broadcom/brcm80211/brcmfmac/cfg80211.c
+--- a/drivers/net/wireless/broadcom/brcm80211/brcmfmac/cfg80211.c
++++ b/drivers/net/wireless/broadcom/brcm80211/brcmfmac/cfg80211.c
+@@ -2156,6 +2156,13 @@
+ 			break;
+ 		case WLAN_AKM_SUITE_8021X_SHA256:
+ 			val = WPA2_AUTH_1X_SHA256;
++			/* Apple's BCM4350 firmware prunes every AP for this
++			 * value as an RSN mismatch. With WPA2_AUTH_UNSPECIFIED
++			 * it joins, and the RSN element it sends is the host's
++			 */
++			if (brcmf_feat_is_quirk_enabled(ifp,
++							BRCMF_FEAT_QUIRK_NO_1X_SHA256))
++				val = WPA2_AUTH_UNSPECIFIED;
+ 			if (sme->want_1x)
+ 				profile->use_fwsup = BRCMF_PROFILE_FWSUP_1X;
+ 			break;
+diff --git a/drivers/net/wireless/broadcom/brcm80211/brcmfmac/feature.c b/drivers/net/wireless/broadcom/brcm80211/brcmfmac/feature.c
+--- a/drivers/net/wireless/broadcom/brcm80211/brcmfmac/feature.c
++++ b/drivers/net/wireless/broadcom/brcm80211/brcmfmac/feature.c
+@@ -361,6 +361,9 @@
+ 	case BRCM_CC_4329_CHIP_ID:
+ 		drvr->chip_quirks |= BIT(BRCMF_FEAT_QUIRK_NEED_MPC);
+ 		break;
++	case BRCM_CC_4350_CHIP_ID:
++		drvr->chip_quirks |= BIT(BRCMF_FEAT_QUIRK_NO_1X_SHA256);
++		break;
+ 	default:
+ 		/* no quirks */
+ 		break;
+diff --git a/drivers/net/wireless/broadcom/brcm80211/brcmfmac/feature.h b/drivers/net/wireless/broadcom/brcm80211/brcmfmac/feature.h
+--- a/drivers/net/wireless/broadcom/brcm80211/brcmfmac/feature.h
++++ b/drivers/net/wireless/broadcom/brcm80211/brcmfmac/feature.h
+@@ -66,10 +66,12 @@
+  *
+  * AUTO_AUTH: workaround needed for automatic authentication type.
+  * NEED_MPC: driver needs to disable MPC during scanning operation.
++ * NO_1X_SHA256: firmware lacks WPA2_AUTH_1X_SHA256, AKM 5 joins as 1X.
+  */
+ #define BRCMF_QUIRK_LIST \
+ 	BRCMF_QUIRK_DEF(AUTO_AUTH) \
+-	BRCMF_QUIRK_DEF(NEED_MPC)
++	BRCMF_QUIRK_DEF(NEED_MPC) \
++	BRCMF_QUIRK_DEF(NO_1X_SHA256)
+ 
+ #define BRCMF_FEAT_DEF(_f) \
+ 	BRCMF_FEAT_ ## _f,
