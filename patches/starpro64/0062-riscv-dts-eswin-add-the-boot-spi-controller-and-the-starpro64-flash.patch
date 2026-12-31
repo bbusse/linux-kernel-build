@@ -6,7 +6,10 @@ Subject: riscv: dts: eswin: Add the boot SPI controller and the StarPro64 flash
 The boot SPI controller at 0x51800000 with its memory mapped flash
 window at 0x5c000000, and on the StarPro64 the GD25LQ128 behind it,
 chip select on GPIO port D 0 and write protect on D 4 as in the RockOS
-StarPro64 dts. Linux then reaches the bootloader flash as an MTD device
+StarPro64 dts
+
+The controller stays disabled on the board: With the driver as it is, the
+first read of the flash hangs the SoC
 ---
 --- a/arch/riscv/boot/dts/eswin/eic7700.dtsi
 +++ b/arch/riscv/boot/dts/eswin/eic7700.dtsi
@@ -33,14 +36,15 @@ StarPro64 dts. Linux then reaches the bootloader flash as an MTD device
  			reg = <0x0 0x50400000 0x0 0x10000>;
 --- a/arch/riscv/boot/dts/eswin/eic7700-pine64-starpro64.dts
 +++ b/arch/riscv/boot/dts/eswin/eic7700-pine64-starpro64.dts
-@@ -104,6 +104,18 @@
+@@ -104,6 +104,19 @@
  	};
  };
  
 +&bootspi {
 +	cs-gpios = <&gpioD 0 GPIO_ACTIVE_LOW>;
 +	wp-gpios = <&gpioD 4 GPIO_ACTIVE_LOW>;
-+	status = "okay";
++	/* The first flash read hangs the SoC */
++	status = "disabled";
 +
 +	flash@0 {
 +		compatible = "jedec,spi-nor";
