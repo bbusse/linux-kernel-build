@@ -89,7 +89,7 @@ RUN git clone --depth 1 ${KERNEL_CONFIG_REPO} /usr/src/linux-kernel-config && \
     for p in /usr/src/patches/"${KERNEL_FLAVOUR}"/*.patch; do \
         [ -e "${p}" ] || continue; \
         echo "Applying $(basename "${p}")"; \
-        git apply "${p}"; \
+        git apply "${p}" || exit 1; \
     done && \
     /usr/src/zfs-builtin.sh /usr/src/linux /usr/src/zfs && \
     make -j3 zImage dtbs && \
