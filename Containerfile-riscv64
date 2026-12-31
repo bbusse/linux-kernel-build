@@ -74,7 +74,8 @@ RUN mkdir -p /usr/src && \
     src="/usr/src/patches/${KERNEL_CONFIG#kernel-config-}/kernel-source" && \
     if [ -f "${src}" ]; then read -r KERNEL_REPO KERNEL_REF < "${src}"; fi && \
     echo "${KERNEL_REPO} ${KERNEL_REF} ${KERNEL_VERSION} ${ZFS_REF}" > kernel-ref && \
-    git clone --depth 1 --branch "${KERNEL_REF}" "${KERNEL_REPO}" linux && \
+    if [[ "${KERNEL_REF}" =~ ^[0-9a-f]{40}$ ]]; then opt="--revision"; else opt="--branch"; fi && \
+    git clone --depth 1 "${opt}" "${KERNEL_REF}" "${KERNEL_REPO}" linux && \
     git clone --depth 1 --branch "${ZFS_REF}" ${ZFS_REPO} zfs
 
 FROM build-deps AS builder

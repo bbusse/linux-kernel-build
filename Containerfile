@@ -1,6 +1,6 @@
 ARG KERNEL_VERSION
 ARG KERNEL_REPO="https://github.com/torvalds/linux"
-# Branch or tag to build, e.g. master, v7.1, v7.2-rc3. master reproduces the
+# Branch, tag or commit to build, e.g. master, v7.1, v7.2-rc3. master reproduces the
 # previous behaviour of building whatever upstream HEAD is on build day
 ARG KERNEL_REF="master"
 ARG KERNEL_CONFIG="kernel-config-rockpro64"
@@ -87,7 +87,8 @@ RUN if [ "${KERNEL_CONFIG}" = "kernel-config-rockpro64" ] || [ "${KERNEL_CONFIG}
 RUN mkdir -p /usr/src && \
     cd /usr/src && \
     echo "${KERNEL_REF} ${KERNEL_VERSION} ${ZFS_REF}" > kernel-ref && \
-    git clone --depth 1 --branch "${KERNEL_REF}" ${KERNEL_REPO} linux && \
+    if [[ "${KERNEL_REF}" =~ ^[0-9a-f]{40}$ ]]; then opt="--revision"; else opt="--branch"; fi && \
+    git clone --depth 1 "${opt}" "${KERNEL_REF}" ${KERNEL_REPO} linux && \
     git clone --depth 1 --branch "${ZFS_REF}" ${ZFS_REPO} zfs
 
 FROM build-deps AS builder
