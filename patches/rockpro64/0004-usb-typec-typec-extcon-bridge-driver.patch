@@ -18,9 +18,9 @@ diff --git a/drivers/usb/typec/Kconfig b/drivers/usb/typec/Kconfig
 index 111111111111..222222222222 100644
 --- a/drivers/usb/typec/Kconfig
 +++ b/drivers/usb/typec/Kconfig
-@@ -110,6 +110,13 @@ config TYPEC_WUSB3801
+@@ -100,6 +100,13 @@
  	  If you choose to build this driver as a dynamically linked module, the
- 	  module will be called wusb3801.ko.
+ 	  module will be called stusb160x.ko.
  
 +config TYPEC_EXTCON
 +	tristate "Type-C switch/mux -> extcon interface bridge driver"
@@ -29,19 +29,21 @@ index 111111111111..222222222222 100644
 +	  Say Y or M here if your system needs bridging between typec class
 +	  and extcon interfaces.
 +
- source "drivers/usb/typec/mux/Kconfig"
- 
- source "drivers/usb/typec/altmodes/Kconfig"
+ config TYPEC_WUSB3801
+ 	tristate "Willsemi WUSB3801 Type-C port controller driver"
+ 	depends on I2C
 diff --git a/drivers/usb/typec/Makefile b/drivers/usb/typec/Makefile
 index 111111111111..222222222222 100644
 --- a/drivers/usb/typec/Makefile
 +++ b/drivers/usb/typec/Makefile
-@@ -11,4 +11,5 @@ obj-$(CONFIG_TYPEC_HD3SS3220)	+= hd3ss3220.o
- obj-$(CONFIG_TYPEC_STUSB160X) 	+= stusb160x.o
- obj-$(CONFIG_TYPEC_RT1719)	+= rt1719.o
- obj-$(CONFIG_TYPEC_WUSB3801)	+= wusb3801.o
+@@ -4,6 +4,7 @@
+ typec-$(CONFIG_ACPI)		+= port-mapper.o
+ obj-$(CONFIG_TYPEC)		+= altmodes/
+ obj-$(CONFIG_TYPEC_TCPM)	+= tcpm/
 +obj-$(CONFIG_TYPEC_EXTCON)	+= typec-extcon.o
- obj-$(CONFIG_TYPEC)		+= mux/
+ obj-$(CONFIG_TYPEC_UCSI)	+= ucsi/
+ obj-$(CONFIG_TYPEC_TPS6598X)	+= tipd/
+ obj-$(CONFIG_TYPEC_ANX7411)	+= anx7411.o
 diff --git a/drivers/usb/typec/typec-extcon.c b/drivers/usb/typec/typec-extcon.c
 new file mode 100644
 index 000000000000..111111111111
